@@ -121,38 +121,98 @@ window.Dilemme = (() => {
     if (token) headers['X-Player-Token'] = token;
     if (options.hostPin) headers['X-Host-Pin'] = options.hostPin;
 
-    const res = await fetch(url, {
-      method: options.method || 'GET',
-      headers,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-      cache: 'no-store',
-    });
+    let controller = null;
+    let timeoutId = null;
+    if (typeof options.timeoutMs === 'number' && options.timeoutMs > 0 && typeof AbortController === 'function') {
+      controller = new AbortController();
+      timeoutId = setTimeout(() => controller.abort(), options.timeoutMs);
+    }
+
+    let res;
+    try {
+      res = await fetch(url, {
+        method: options.method || 'GET',
+        headers,
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        cache: 'no-store',
+        signal: options.signal || (controller ? controller.signal : undefined),
+      });
+    } catch (fetchErr) {
+      if (fetchErr && fetchErr.name === 'AbortError') {
+        throw new Error('Délai dépassé — vérifiez votre connexion au Wi-Fi local.');
+      }
+      throw new Error('Impossible de joindre le serveur local (vérifiez le Wi-Fi).');
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
 
     let data = null;
     try {
       data = await res.json();
     } catch {
-      throw new Error(`Erreur réseau (${res.status})`);
+      throw new Error(`Réponse invalide du serveur (${res.status}).`);
     }
     if (!res.ok || (data && data.ok === false)) {
-      const err = new Error((data && data.error) || `Erreur (${res.status})`);
+      const err = new Error((data && data.error) || `Erreur serveur (${res.status})`);
       err.status = res.status;
       throw err;
     }
     return data;
   }
 
-  // Resilient SSE stream with initial snapshot, revision guard, and smart polling fallback
-  // (keeps mobile clients and proxy-buffered browsers instantly in sync even on flaky Wi-Fi).
-  function connectStream({ getParams, onState, onConnection, onKicked }) {
+  // Resilient SSE stream with initial snapshot, revision guard, jingle broadcast/fallback,
+  // and adaptive polling fallback (keeps mobile clients and proxy-buffered browsers in sync).
+  function connectStream({ getParams, onState, onConnection, onKicked, onJingle }) {
+    const JINGLE_MAX_AGE_MS = 8000;
     let es = null;
     let closed = false;
     let retryMs = 1000;
     let reconnectTimer = null;
     let fallbackTimer = null;
     let lastSseMessageAt = 0;
+    let lastSnapshotAt = 0;
+    let snapshotInFlight = false;
     let lastRevision = -1;
     let lastHadMe = null;
+    const seenJingleIds = new Set();
+
+    function rememberJingleId(id) {
+      seenJingleIds.add(id);
+      if (seenJingleIds.size > 80) {
+        const oldest = seenJingleIds.values().next().value;
+        if (oldest !== undefined) seenJingleIds.delete(oldest);
+      }
+    }
+
+    function emitJingle(jingle) {
+      if (!jingle || typeof jingle !== 'object') return;
+      const name = typeof jingle.name === 'string' ? jingle.name.trim() : '';
+      if (!name) return;
+      const id =
+        jingle.id !== undefined && jingle.id !== null
+          ? String(jingle.id)
+          : `${name}:${jingle.ts || ''}`;
+      if (seenJingleIds.has(id)) return;
+      if (typeof jingle.ts === 'number' && Number.isFinite(jingle.ts)) {
+        if (Date.now() - jingle.ts > JINGLE_MAX_AGE_MS) {
+          rememberJingleId(id);
+          return;
+        }
+      }
+      rememberJingleId(id);
+      try {
+        window.dispatchEvent(new CustomEvent('dilemme:jingle', { detail: jingle }));
+      } catch {
+        // Ignore dispatch errors in restricted environments.
+      }
+      if (onJingle) {
+        try {
+          onJingle(jingle);
+        } catch {
+          // Ignore listener error.
+        }
+      }
+    }
 
     function buildUrl() {
       const params = new URLSearchParams(getParams() || {});
@@ -163,6 +223,9 @@ window.Dilemme = (() => {
     function applyState(state, fromSse = false) {
       if (!state || typeof state !== 'object') return;
       if (fromSse) lastSseMessageAt = Date.now();
+      if (state.lastJingle) {
+        emitJingle(state.lastJingle);
+      }
       const rev = typeof state.revision === 'number' ? state.revision : -1;
       const hasMe = Boolean(state.me);
       if (rev !== -1 && lastRevision !== -1 && rev < lastRevision && hasMe === lastHadMe) {
@@ -174,20 +237,26 @@ window.Dilemme = (() => {
     }
 
     async function fetchSnapshot() {
-      if (closed) return;
+      if (closed || snapshotInFlight) return;
+      snapshotInFlight = true;
+      lastSnapshotAt = Date.now();
       try {
         const params = getParams() || {};
         const data = await api('/api/state', {
           token: params.token || '',
           hostPin: params.pin || '',
+          timeoutMs: 8000,
         });
         if (data && data.state) {
           applyState(data.state, false);
           if (onConnection) onConnection(true);
         }
       } catch {
-        const sseHealthy = lastSseMessageAt > 0 && (Date.now() - lastSseMessageAt) < 12000;
-        if (!sseHealthy && onConnection) onConnection(false);
+        const sseOpen = Boolean(es && es.readyState === EventSource.OPEN);
+        const sseRecent = lastSseMessageAt > 0 && (Date.now() - lastSseMessageAt) < 12000;
+        if ((!sseOpen || !sseRecent) && onConnection) onConnection(false);
+      } finally {
+        snapshotInFlight = false;
       }
     }
 
@@ -195,8 +264,14 @@ window.Dilemme = (() => {
       clearInterval(fallbackTimer);
       fallbackTimer = setInterval(() => {
         if (closed || document.hidden) return;
-        const sseHealthy = lastSseMessageAt > 0 && (Date.now() - lastSseMessageAt) < 12000;
-        if (!sseHealthy) {
+        const now = Date.now();
+        const sseOpen = Boolean(es && es.readyState === EventSource.OPEN);
+        const sseDelivered = lastSseMessageAt > 0;
+        if (!sseOpen || !sseDelivered) {
+          // Fast polling while SSE is reconnecting or proxy-buffered.
+          fetchSnapshot();
+        } else if ((now - lastSseMessageAt) >= 10000 && (now - lastSnapshotAt) >= 10000) {
+          // Gentle safety-net poll if SSE has been silent for 10s.
           fetchSnapshot();
         }
       }, 1500);
@@ -225,6 +300,17 @@ window.Dilemme = (() => {
           // Ignore malformed event.
         }
       };
+
+      es.addEventListener('jingle', (evt) => {
+        lastSseMessageAt = Date.now();
+        try {
+          const jingle = JSON.parse(evt.data);
+          emitJingle(jingle);
+          if (onConnection) onConnection(true);
+        } catch {
+          // Ignore malformed jingle payload.
+        }
+      });
 
       es.addEventListener('kicked', () => {
         if (onKicked) onKicked();
@@ -259,8 +345,15 @@ window.Dilemme = (() => {
       }
     };
 
+    const onOffline = () => {
+      if (!closed && onConnection) {
+        onConnection(false);
+      }
+    };
+
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
 
     // Always render immediately from /api/state without waiting on SSE buffering.
     fetchSnapshot();
@@ -283,6 +376,7 @@ window.Dilemme = (() => {
         clearInterval(fallbackTimer);
         document.removeEventListener('visibilitychange', onVisible);
         window.removeEventListener('online', onOnline);
+        window.removeEventListener('offline', onOffline);
         if (es) {
           try { es.close(); } catch { /* ignore */ }
         }

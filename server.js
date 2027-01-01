@@ -54,9 +54,16 @@ function getLanIps() {
   return ips;
 }
 
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+};
+
 function sendJson(res, statusCode, payload) {
+  if (res.headersSent || res.writableEnded) return;
   const body = JSON.stringify(payload);
   res.writeHead(statusCode, {
+    ...SECURITY_HEADERS,
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
   });
@@ -70,47 +77,72 @@ function sendError(res, statusCode, message) {
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
     let size = 0;
+    let settled = false;
     const chunks = [];
+
+    const fail = (message, statusCode = 400) => {
+      if (settled) return;
+      settled = true;
+      const err = new Error(message);
+      err.statusCode = statusCode;
+      reject(err);
+    };
+
     req.on('data', (chunk) => {
+      if (settled) return;
       size += chunk.length;
       if (size > MAX_BODY_BYTES) {
-        req.destroy();
-        reject(new Error('Requête trop volumineuse (max 2 Mo).'));
+        req.pause();
+        fail('Requête trop volumineuse (max 2 Mo).', 413);
         return;
       }
       chunks.push(chunk);
     });
     req.on('end', () => {
+      if (settled) return;
+      settled = true;
       if (chunks.length === 0) {
         resolve({});
         return;
       }
+      const raw = Buffer.concat(chunks).toString('utf8');
+      if (raw.trim() === '') {
+        resolve({});
+        return;
+      }
       try {
-        const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        resolve(parsed && typeof parsed === 'object' ? parsed : {});
+        const parsed = JSON.parse(raw);
+        resolve(parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {});
       } catch {
-        reject(new Error('Corps JSON invalide.'));
+        const err = new Error('Corps JSON invalide.');
+        err.statusCode = 400;
+        reject(err);
       }
     });
-    req.on('error', reject);
+    req.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
   });
 }
 
 function serveStaticFile(res, filePath) {
   const resolved = path.resolve(filePath);
   if (!resolved.startsWith(PUBLIC_DIR + path.sep)) {
-    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.writeHead(403, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Accès interdit');
     return;
   }
   fs.readFile(resolved, (err, content) => {
     if (err) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Page introuvable');
       return;
     }
     const ext = path.extname(resolved).toLowerCase();
     res.writeHead(200, {
+      ...SECURITY_HEADERS,
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
       'Cache-Control': ext === '.html' ? 'no-cache' : 'no-store',
     });
@@ -121,10 +153,14 @@ function serveStaticFile(res, filePath) {
 function createAppServer(options = {}) {
   const dataDir = options.dataDir || DATA_DIR;
   const game = new GameEngine(dataDir);
-  const clients = new Map(); // res -> { playerToken, isHost, playerId }
+  const clients = new Map(); // res -> { playerToken, isHost, playerId, cleanup }
 
   function broadcast() {
-    for (const [res, meta] of clients.entries()) {
+    for (const [res, meta] of Array.from(clients.entries())) {
+      if (res.writableEnded || res.destroyed) {
+        meta.cleanup();
+        continue;
+      }
       try {
         const view = game.getViewState({
           playerToken: meta.playerToken,
@@ -132,7 +168,22 @@ function createAppServer(options = {}) {
         });
         res.write(`data: ${JSON.stringify(view)}\n\n`);
       } catch {
-        clients.delete(res);
+        meta.cleanup();
+      }
+    }
+  }
+
+  function broadcastJingle(jingle) {
+    const payload = `event: jingle\ndata: ${JSON.stringify(jingle)}\n\n`;
+    for (const [res, meta] of Array.from(clients.entries())) {
+      if (res.writableEnded || res.destroyed) {
+        meta.cleanup();
+        continue;
+      }
+      try {
+        res.write(payload);
+      } catch {
+        meta.cleanup();
       }
     }
   }
@@ -180,11 +231,12 @@ function createAppServer(options = {}) {
   }
 
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-    const pathname = url.pathname;
     const method = (req.method || 'GET').toUpperCase();
 
     try {
+      const url = new URL(req.url || '/', 'http://localhost');
+      const pathname = url.pathname;
+
       // Static HTML routes
       if (method === 'GET' && Object.prototype.hasOwnProperty.call(PAGE_ROUTES, pathname)) {
         serveStaticFile(res, path.join(PUBLIC_DIR, PAGE_ROUTES[pathname]));
@@ -193,7 +245,7 @@ function createAppServer(options = {}) {
 
       // Avoid 404 noise for favicon requests
       if (method === 'GET' && pathname === '/favicon.ico') {
-        res.writeHead(204);
+        res.writeHead(204, SECURITY_HEADERS);
         res.end();
         return;
       }
@@ -222,6 +274,7 @@ function createAppServer(options = {}) {
           : getJoinBaseUrl(req, ip);
         const svg = qrcode.toSvg(target, { margin: 3 });
         res.writeHead(200, {
+          ...SECURITY_HEADERS,
           'Content-Type': 'image/svg+xml; charset=utf-8',
           'Cache-Control': 'no-store',
         });
@@ -248,6 +301,7 @@ function createAppServer(options = {}) {
         const playerId = player ? player.id : null;
 
         res.writeHead(200, {
+          ...SECURITY_HEADERS,
           'Content-Type': 'text/event-stream; charset=utf-8',
           'Cache-Control': 'no-cache, no-transform',
           Connection: 'keep-alive',
@@ -256,7 +310,26 @@ function createAppServer(options = {}) {
         if (typeof res.flushHeaders === 'function') res.flushHeaders();
         res.write('retry: 2000\n\n');
 
-        const meta = { playerToken: token, isHost, playerId };
+        let cleaned = false;
+        let pingInterval = null;
+        const meta = { playerToken: token, isHost, playerId, cleanup: () => {} };
+
+        const cleanup = (skipBroadcast = false) => {
+          if (cleaned) return;
+          cleaned = true;
+          if (pingInterval) {
+            clearInterval(pingInterval);
+            pingInterval = null;
+          }
+          clients.delete(res);
+          const pid = meta.playerId;
+          meta.playerId = null;
+          if (pid) {
+            const changed = game.setPlayerConnection(pid, -1);
+            if (changed && !skipBroadcast) broadcast();
+          }
+        };
+        meta.cleanup = cleanup;
         clients.set(res, meta);
 
         if (playerId) {
@@ -270,22 +343,22 @@ function createAppServer(options = {}) {
           res.write(`data: ${JSON.stringify(game.getViewState({ playerToken: token, isHost }))}\n\n`);
         }
 
-        const pingInterval = setInterval(() => {
+        pingInterval = setInterval(() => {
+          if (res.writableEnded || res.destroyed) {
+            cleanup();
+            return;
+          }
           try {
             res.write(': ping\n\n');
           } catch {
-            clearInterval(pingInterval);
+            cleanup();
           }
         }, 15000);
+        if (typeof pingInterval.unref === 'function') pingInterval.unref();
 
-        req.on('close', () => {
-          clearInterval(pingInterval);
-          clients.delete(res);
-          if (meta.playerId) {
-            const changed = game.setPlayerConnection(meta.playerId, -1);
-            if (changed) broadcast();
-          }
-        });
+        req.on('close', () => cleanup());
+        res.on('close', () => cleanup());
+        res.on('error', () => cleanup());
         return;
       }
 
@@ -511,6 +584,14 @@ function createAppServer(options = {}) {
           return;
         }
 
+        if (method === 'POST' && pathname === '/api/host/jingle') {
+          const body = await readJsonBody(req);
+          const jingle = game.triggerJingle(body.name);
+          broadcastJingle(jingle);
+          sendJson(res, 200, { ok: true, jingle });
+          return;
+        }
+
         if (method === 'POST' && pathname === '/api/host/dilemmas/sync-sheet') {
           const body = await readJsonBody(req);
           const csvUrl = googleSheetToCsvUrl(body.url);
@@ -566,9 +647,15 @@ function createAppServer(options = {}) {
 
       // Static assets in /public
       if (method === 'GET' && !pathname.startsWith('/api/')) {
-        const rel = pathname.replace(/^\/+/, '');
-        if (!rel || rel.includes('..')) {
-          res.writeHead(404);
+        let rel;
+        try {
+          rel = decodeURIComponent(pathname.replace(/^\/+/, ''));
+        } catch {
+          sendError(res, 400, 'URL invalide.');
+          return;
+        }
+        if (!rel || rel.includes('..') || rel.includes('\0')) {
+          res.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
           res.end('Introuvable');
           return;
         }
@@ -578,11 +665,23 @@ function createAppServer(options = {}) {
 
       sendError(res, 404, 'Route introuvable.');
     } catch (err) {
-      sendError(res, 400, err && err.message ? err.message : 'Erreur inattendue.');
+      const code = err && Number.isInteger(err.statusCode) ? err.statusCode : 400;
+      sendError(res, code, err && err.message ? err.message : 'Erreur inattendue.');
     }
   });
 
-  return { server, game, broadcast, getLanIps };
+  server.on('close', () => {
+    for (const [clientRes, meta] of Array.from(clients.entries())) {
+      meta.cleanup(true);
+      try {
+        if (!clientRes.writableEnded && !clientRes.destroyed) clientRes.end();
+      } catch {
+        // ignore
+      }
+    }
+  });
+
+  return { server, game, broadcast, broadcastJingle, getLanIps };
 }
 
 if (require.main === module) {

@@ -1,0 +1,400 @@
+/* ==========================================================================
+   Dilemme Party — Offline Visual Celebration FX & Audio UI Styles
+   Zero external assets, responsive for mobile phones and big-screen TVs.
+   ========================================================================== */
+
+/* Fullscreen non-blocking particle canvas (confetti & fireworks) */
+.fx-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 9990;
+  display: block;
+}
+
+/* Non-blocking top-center celebration banner host */
+.fx-toast-layer {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top, 14px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(92vw, 560px);
+  z-index: 9995;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Celebration banner card */
+.fx-banner {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  max-width: 520px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  border-radius: var(--radius-md, 16px);
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+  box-shadow:
+    0 14px 34px rgba(24, 24, 27, 0.22),
+    0 3px 10px rgba(24, 24, 27, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  font-family: var(--font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+  will-change: transform, opacity;
+  animation: fx-banner-in 420ms cubic-bezier(0.22, 1.28, 0.36, 1) both;
+}
+
+.fx-banner.is-leaving {
+  animation: fx-banner-out 300ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+/* Subtle diagonal shimmer sheen */
+.fx-banner::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    112deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.32) 48%,
+    rgba(255, 255, 255, 0.08) 56%,
+    transparent 75%
+  );
+  transform: translateX(-120%);
+  animation: fx-banner-shimmer 1.35s ease-out 180ms 1 both;
+  pointer-events: none;
+}
+
+.fx-banner-icon {
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+  line-height: 1;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.fx-banner-body {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fx-banner-title {
+  font-size: 1.02rem;
+  font-weight: 800;
+  line-height: 1.22;
+  letter-spacing: -0.015em;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+.fx-banner-subtitle {
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.28;
+  opacity: 0.94;
+}
+
+/* Tone palettes harmonized with Dilemme Party */
+.fx-banner--gold {
+  background: linear-gradient(135deg, #b45309 0%, #d97706 48%, #f59e0b 100%);
+  border-color: rgba(254, 243, 199, 0.6);
+}
+
+.fx-banner--win {
+  background: linear-gradient(135deg, #047857 0%, #059669 52%, #10b981 100%);
+  border-color: rgba(209, 250, 229, 0.55);
+}
+
+.fx-banner--banco {
+  background: linear-gradient(135deg, #c03d24 0%, #e04f33 50%, #f59e0b 100%);
+  border-color: rgba(254, 215, 170, 0.65);
+}
+
+.fx-banner--debate {
+  background: linear-gradient(135deg, #0f766e 0%, #1d63b8 100%);
+  border-color: rgba(186, 230, 253, 0.55);
+}
+
+.fx-banner--lose {
+  background: linear-gradient(135deg, #44403c 0%, #78350f 45%, #be123c 100%);
+  border-color: rgba(254, 205, 211, 0.45);
+}
+
+@media (min-width: 1024px) {
+  .fx-toast-layer {
+    top: 22px;
+    width: min(86vw, 680px);
+  }
+
+  .fx-banner {
+    max-width: 640px;
+    padding: 15px 24px;
+    gap: 16px;
+    border-radius: 20px;
+  }
+
+  .fx-banner-icon {
+    width: 46px;
+    height: 46px;
+    font-size: 1.5rem;
+    border-radius: 14px;
+  }
+
+  .fx-banner-title {
+    font-size: 1.28rem;
+  }
+
+  .fx-banner-subtitle {
+    font-size: 1rem;
+  }
+}
+
+/* Sound toggle button */
+.fx-sound-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill, 999px);
+  border: 1px solid var(--border-strong, #d5cab8);
+  background: var(--surface, #ffffff);
+  color: var(--ink, #18181b);
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: var(--shadow-sm, 0 1px 2px rgba(24, 24, 27, 0.05));
+  transition: transform 120ms ease, background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.fx-sound-btn:hover {
+  background: var(--surface-muted, #faf8f4);
+  border-color: var(--ink-muted, #78716c);
+}
+
+.fx-sound-btn:active {
+  transform: scale(0.95);
+}
+
+.fx-sound-btn:focus-visible {
+  outline: 2px solid var(--opt-b, #1d63b8);
+  outline-offset: 2px;
+}
+
+.fx-sound-btn.is-muted {
+  background: var(--bg-subtle, #f1ece1);
+  color: var(--ink-muted, #78716c);
+  border-color: var(--border, #e5ddd0);
+}
+
+.fx-sound-btn--compact {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+
+.fx-sound-btn-icon {
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.fx-sound-btn-label {
+  font-size: 0.82rem;
+  letter-spacing: -0.01em;
+}
+
+/* Subtle pill for TV / browser autoplay unlock prompt */
+.fx-audio-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: var(--radius-pill, 999px);
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  background: var(--warn-bg, #fffbeb);
+  color: var(--mode-classic, #b45309);
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  user-select: none;
+  box-shadow: var(--shadow-sm, 0 1px 2px rgba(24, 24, 27, 0.05));
+  transition: opacity 220ms ease, transform 220ms ease, background-color 140ms ease;
+  animation: fx-hint-pulse 2.4s ease-in-out infinite;
+}
+
+.fx-audio-hint:hover {
+  background: #fef3c7;
+}
+
+.fx-audio-hint.is-hidden {
+  opacity: 0;
+  transform: scale(0.95);
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   Reusable Celebratory Utility Classes (for Player & TV views)
+   ========================================================================== */
+
+/* Golden podium aura for top-ranked cards / winner highlight */
+.fx-podium-glow {
+  position: relative;
+  border-color: #f59e0b !important;
+  box-shadow:
+    0 0 0 2px rgba(245, 158, 11, 0.25),
+    0 10px 28px rgba(217, 119, 6, 0.22),
+    0 0 26px rgba(251, 191, 36, 0.34);
+  animation: fx-podium-glow-anim 2.4s ease-in-out infinite;
+}
+
+/* Joyful rhythmic pulse for round winner / Banco / Duel victor */
+.fx-winner-pulse {
+  animation: fx-winner-pulse-anim 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Springy score delta entrance (+2, +4, +6 BANCO!) */
+.fx-score-pop {
+  display: inline-block;
+  animation: fx-score-pop-anim 520ms cubic-bezier(0.22, 1.45, 0.36, 1) both;
+}
+
+/* ==========================================================================
+   Keyframes
+   ========================================================================== */
+
+@keyframes fx-banner-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-20px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes fx-banner-out {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.96);
+  }
+}
+
+@keyframes fx-banner-shimmer {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(130%);
+  }
+}
+
+@keyframes fx-hint-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.22);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(217, 119, 6, 0);
+  }
+}
+
+@keyframes fx-podium-glow-anim {
+  0%, 100% {
+    box-shadow:
+      0 0 0 2px rgba(245, 158, 11, 0.24),
+      0 10px 26px rgba(217, 119, 6, 0.2),
+      0 0 22px rgba(251, 191, 36, 0.28);
+  }
+  50% {
+    box-shadow:
+      0 0 0 4px rgba(245, 158, 11, 0.36),
+      0 14px 34px rgba(217, 119, 6, 0.3),
+      0 0 36px rgba(251, 191, 36, 0.48);
+  }
+}
+
+@keyframes fx-winner-pulse-anim {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.32);
+  }
+  50% {
+    transform: scale(1.028);
+    box-shadow: 0 0 0 10px rgba(16, 185, 129, 0);
+  }
+}
+
+@keyframes fx-score-pop-anim {
+  0% {
+    opacity: 0;
+    transform: scale(0.65) translateY(6px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.16) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* ==========================================================================
+   Reduced Motion Accessibility Fallback
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-canvas {
+    display: none;
+  }
+
+  .fx-banner {
+    animation: none;
+    transition: opacity 150ms ease;
+  }
+
+  .fx-banner.is-leaving {
+    animation: none;
+    opacity: 0;
+  }
+
+  .fx-banner::after {
+    display: none;
+  }
+
+  .fx-audio-hint,
+  .fx-podium-glow,
+  .fx-winner-pulse,
+  .fx-score-pop {
+    animation: none !important;
+  }
+
+  .fx-sound-btn {
+    transition: none;
+  }
+}

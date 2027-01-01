@@ -7,16 +7,271 @@
   <meta name="description" content="Régie hôte et vue joueur pour Dilemme Party." />
   <title>Dilemme Party — Hôte</title>
   <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/fx.css" />
+  <style>
+    /* Host-scoped mobile-first ergonomics & soundboard polish */
+    .host-cta-primary {
+      min-height: 54px;
+      font-size: 1.04rem;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+
+    .host-mobile-tabs {
+      position: sticky;
+      top: 8px;
+      z-index: 25;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .host-mobile-tabs button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .tab-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2px 7px;
+      border-radius: var(--radius-pill);
+      font-size: 0.72rem;
+      font-weight: 800;
+      line-height: 1.2;
+      background: var(--bg-subtle);
+      color: var(--ink-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tab-pill-alert {
+      background: var(--opt-a);
+      color: #fff;
+    }
+
+    .tab-pill-ready {
+      background: var(--ok);
+      color: #fff;
+    }
+
+    .host-dilemma-mini {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin: 0 0 12px;
+    }
+
+    .host-dilemma-opt {
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      font-size: 0.82rem;
+      font-weight: 700;
+      line-height: 1.25;
+      border: 1px solid var(--border);
+    }
+
+    .host-dilemma-opt.a {
+      background: var(--opt-a-soft);
+      border-color: var(--opt-a-border);
+      color: var(--opt-a-dark);
+    }
+
+    .host-dilemma-opt.b {
+      background: var(--opt-b-soft);
+      border-color: var(--opt-b-border);
+      color: var(--opt-b-dark);
+    }
+
+    .soundboard-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .jingle-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      min-height: 56px;
+      padding: 8px 6px;
+      border-radius: var(--radius-sm);
+      border: 1.5px solid var(--border-strong);
+      background: var(--surface-muted);
+      color: var(--ink);
+      font-weight: 700;
+      font-size: 0.78rem;
+      line-height: 1.15;
+      cursor: pointer;
+      user-select: none;
+      transition: transform 0.1s ease, background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .jingle-btn:hover {
+      background: var(--surface);
+      border-color: var(--ink-muted);
+    }
+
+    .jingle-btn:active,
+    .jingle-btn.is-firing {
+      transform: scale(0.95);
+      border-color: var(--opt-a);
+      background: var(--opt-a-soft);
+      box-shadow: 0 0 0 3px rgba(224, 79, 51, 0.16);
+    }
+
+    .jingle-emoji {
+      font-size: 1.25rem;
+      line-height: 1;
+    }
+
+    .qr-details > summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 2px 0;
+      user-select: none;
+    }
+
+    .qr-details > summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .qr-details > summary .qr-chevron::before {
+      content: "▸ ";
+      color: var(--ink-muted);
+    }
+
+    .qr-details[open] > summary .qr-chevron::before {
+      content: "▾ ";
+    }
+
+    .qr-summary-url {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--ink-secondary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 190px;
+    }
+
+    .preselect-summary {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 8px 0 4px;
+    }
+
+    .preselect-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+      padding: 4px;
+      background: var(--bg-subtle);
+      border-radius: var(--radius-sm);
+      margin-bottom: 8px;
+    }
+
+    .preselect-tabs button {
+      min-height: 36px;
+      padding: 4px 6px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      font-weight: 700;
+      font-size: 0.78rem;
+      cursor: pointer;
+      color: var(--ink-secondary);
+    }
+
+    .preselect-tabs button.active {
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .preselect-item.is-checked {
+      background: var(--surface);
+      border-color: var(--ink-muted);
+    }
+
+    .sync-status-line {
+      font-size: 0.78rem;
+      color: var(--ink-secondary);
+      margin: -4px 0 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .sync-net-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: var(--radius-pill);
+      background: var(--ok-bg);
+      color: var(--ok);
+    }
+
+    .sync-net-pill.is-offline {
+      background: var(--warn-bg);
+      color: var(--mode-classic);
+    }
+
+    .sync-error-box {
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--danger-bg);
+      border: 1px solid #fecaca;
+      color: #991b1b;
+      font-size: 0.82rem;
+      font-weight: 600;
+      margin: -4px 0 10px;
+      line-height: 1.35;
+    }
+
+    @media (max-width: 520px) {
+      .host-shell {
+        padding: 10px 10px 48px;
+      }
+      .topbar {
+        padding: 8px 10px;
+        gap: 6px;
+      }
+      .topbar-brand {
+        font-size: 0.9rem;
+      }
+      .host-brand-tag {
+        display: none;
+      }
+      .host-dilemma-mini {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
 </head>
 <body>
   <main class="host-shell">
     <header class="topbar">
       <div class="topbar-brand">
         <span class="brand-mark" aria-hidden="true">D</span>
-        <span>Dilemme Party · Hôte</span>
+        <span>Dilemme Party <span class="host-brand-tag">· Hôte</span></span>
       </div>
       <div class="topbar-meta">
-        <a href="/tv" target="_blank" class="btn btn-secondary btn-sm">Ouvrir /tv</a>
+        <a href="/tv" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">Ouvrir /tv</a>
+        <span id="host-sound-slot"></span>
         <span id="host-score-badge" class="badge badge-score tabular hidden">0 pt</span>
         <span id="conn-dot" class="conn-dot" title="Connecté"></span>
       </div>
@@ -47,7 +302,7 @@
             required
           />
         </div>
-        <button class="btn btn-primary btn-block" type="submit">Déverrouiller la régie</button>
+        <button class="btn btn-primary btn-block host-cta-primary" type="submit">Déverrouiller la régie</button>
       </form>
       <p style="text-align:center;margin:14px 0 0;font-size:0.86rem;">
         <a href="/">Aller à la vue Joueur simple →</a>
@@ -57,8 +312,12 @@
     <!-- Main Host + Player Workspace -->
     <div id="host-workspace" class="hidden">
       <div class="host-mobile-tabs segmented">
-        <button type="button" id="tab-control" class="active">Régie Hôte</button>
-        <button type="button" id="tab-play">Jouer</button>
+        <button type="button" id="tab-control" class="active">
+          Régie Hôte <span id="tab-control-badge" class="tab-pill hidden"></span>
+        </button>
+        <button type="button" id="tab-play">
+          Jouer <span id="tab-play-badge" class="tab-pill tab-pill-alert hidden"></span>
+        </button>
       </div>
 
       <div class="host-grid">
@@ -66,50 +325,136 @@
         <aside id="panel-control" class="host-panel">
           <div id="host-action-card" class="card"></div>
 
-          <div class="card card-compact">
+          <!-- Compact Soundboard -->
+          <div id="host-soundboard-card" class="card card-compact">
             <div class="round-header" style="margin-bottom:8px;">
-              <p class="section-label" style="margin:0;">Rejoindre la partie</p>
-              <button type="button" id="copy-url-btn" class="btn btn-secondary btn-sm">Copier le lien</button>
+              <p class="section-label" style="margin:0;">🎛️ Jingles / Ambiance</p>
+              <span class="badge badge-neutral" style="font-size:0.7rem;">TV + Hôte</span>
             </div>
-            <div class="qr-box">
-              <div id="qr-container"></div>
-              <div id="join-url-display" class="url-mono">…</div>
-              <div id="ip-selector-wrap" class="field hidden" style="width:100%;margin:4px 0 0;">
-                <label for="ip-select">Interface réseau (IP)</label>
-                <select id="ip-select" class="select"></select>
-              </div>
+            <div class="soundboard-grid" role="group" aria-label="Jingles et sons d’ambiance">
+              <button type="button" class="jingle-btn" data-jingle="drumroll">
+                <span class="jingle-emoji" aria-hidden="true">🥁</span>
+                <span>Suspense</span>
+              </button>
+              <button type="button" class="jingle-btn" data-jingle="applause">
+                <span class="jingle-emoji" aria-hidden="true">👏</span>
+                <span>Applaudir</span>
+              </button>
+              <button type="button" class="jingle-btn" data-jingle="gong">
+                <span class="jingle-emoji" aria-hidden="true">🔔</span>
+                <span>Gong</span>
+              </button>
+              <button type="button" class="jingle-btn" data-jingle="win">
+                <span class="jingle-emoji" aria-hidden="true">✨</span>
+                <span>Bravo</span>
+              </button>
+              <button type="button" class="jingle-btn" data-jingle="lose">
+                <span class="jingle-emoji" aria-hidden="true">🎺</span>
+                <span>Couac</span>
+              </button>
+              <button type="button" class="jingle-btn" data-jingle="fanfare">
+                <span class="jingle-emoji" aria-hidden="true">🏆</span>
+                <span>Fanfare</span>
+              </button>
             </div>
           </div>
 
+          <!-- QR & Join URL (auto-collapses during play, always 1 tap away) -->
+          <div class="card card-compact">
+            <details id="qr-details" class="qr-details" open>
+              <summary>
+                <span class="section-label qr-chevron" style="margin:0;">Rejoindre la partie</span>
+                <span id="qr-summary-url" class="qr-summary-url">QR &amp; lien</span>
+              </summary>
+              <div class="qr-box" style="margin-top:10px;">
+                <div id="qr-container"></div>
+                <div id="join-url-display" class="url-mono">…</div>
+                <button type="button" id="copy-url-btn" class="btn btn-secondary btn-sm btn-block">Copier le lien</button>
+                <div id="ip-selector-wrap" class="field hidden" style="width:100%;margin:4px 0 0;">
+                  <label for="ip-select">Interface réseau (IP)</label>
+                  <select id="ip-select" class="select"></select>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <!-- Player Roster -->
           <div class="card card-compact">
             <div class="round-header" style="margin-bottom:8px;">
               <p class="section-label" style="margin:0;">Joueurs (<span id="roster-count">0</span>)</p>
+              <span id="roster-progress-badge" class="badge badge-neutral tabular hidden"></span>
             </div>
             <div id="host-roster"></div>
           </div>
 
+          <!-- Dilemmas: Google Sheet Sync + Offline CSV + Mode Soirée Pre-selection -->
           <div class="card card-compact">
-            <p class="section-label">Dilemmes (Google Sheet & CSV)</p>
-            <div class="inline-row" style="margin-bottom:10px;justify-content:space-between;">
+            <p class="section-label">Dilemmes (Google Sheet &amp; CSV)</p>
+            <div class="inline-row" style="margin-bottom:8px;justify-content:space-between;flex-wrap:wrap;">
               <strong id="dilemma-count-label" class="tabular">0 dilemme</strong>
               <span id="dilemma-source-badge" class="badge badge-neutral">Par défaut</span>
+            </div>
+
+            <div class="sync-status-line">
+              <span id="dilemma-updated-label">Stockés en cache local (100% hors-ligne)</span>
+              <span id="sheet-net-pill" class="sync-net-pill">En ligne</span>
             </div>
 
             <form id="sheet-sync-form" class="field">
               <label for="sheet-url-input">Lien Google Sheet (partagée en Lecteur)</label>
               <div class="inline-row">
-                <input id="sheet-url-input" class="input" type="url" placeholder="https://docs.google.com/spreadsheets/d/..." />
+                <input
+                  id="sheet-url-input"
+                  class="input"
+                  type="text"
+                  inputmode="url"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="docs.google.com/spreadsheets/d/..."
+                />
                 <button id="sheet-sync-btn" class="btn btn-primary btn-sm" type="submit" style="min-height:46px;">Sync</button>
               </div>
             </form>
 
+            <div id="sheet-sync-error" class="sync-error-box hidden" role="alert"></div>
+
             <div class="inline-row" style="flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-              <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
-                Importer un .csv
+              <label class="btn btn-secondary btn-sm" style="cursor:pointer;flex:1;">
+                Importer un .csv (hors-ligne)
                 <input id="csv-file-input" type="file" accept=".csv,text/csv" class="hidden" />
               </label>
-              <button type="button" id="restore-dilemmas-btn" class="btn btn-ghost btn-sm">Restaurer les 20 par défaut</button>
+              <button type="button" id="restore-dilemmas-btn" class="btn btn-ghost btn-sm">Restaurer les 20</button>
             </div>
+
+            <!-- Compact Mode Soirée Pre-selection summary + collapsible editor -->
+            <div id="preselect-summary" class="preselect-summary" aria-label="Dilemmes pré-sélectionnés pour la Soirée"></div>
+
+            <details id="preselect-details" class="panel-details">
+              <summary>Pré-sélection Mode Soirée (M1 · M3 · M4)</summary>
+              <div style="margin-top:10px;">
+                <div class="preselect-tabs" role="tablist" aria-label="Manches pré-sélectionnables">
+                  <button type="button" role="tab" class="active" data-preselect-tab="m1">
+                    M1 Éch. (<span id="preselect-m1-count">0</span>)
+                  </button>
+                  <button type="button" role="tab" data-preselect-tab="m3">
+                    M3 Cible (<span id="preselect-m3-count">0</span>)
+                  </button>
+                  <button type="button" role="tab" data-preselect-tab="m4">
+                    M4 Duels (<span id="preselect-m4-count">0</span>)
+                  </button>
+                </div>
+                <div class="inline-row" style="justify-content:space-between;margin-bottom:4px;">
+                  <span id="preselect-stage-hint" style="font-size:0.78rem;color:var(--ink-secondary);font-weight:600;"></span>
+                  <button type="button" id="clear-preselect-stage-btn" class="btn btn-ghost btn-sm" style="min-height:28px;padding:2px 8px;font-size:0.76rem;">
+                    Vider cette manche
+                  </button>
+                </div>
+                <div id="preselect-active-list" class="preselect-list"></div>
+                <button type="button" id="save-preselect-btn" class="btn btn-secondary btn-sm btn-block" style="margin-top:10px;">
+                  Enregistrer la pré-sélection (M1 · M3 · M4)
+                </button>
+              </div>
+            </details>
 
             <details class="panel-details">
               <summary>Ajouter un dilemme manuellement</summary>
@@ -131,26 +476,14 @@
             </details>
 
             <details class="panel-details">
-              <summary>Pré-sélectionner Manche 1 & Manche 4 (optionnel)</summary>
-              <div style="margin-top:10px;">
-                <p class="section-label">Manche 1 — Échauffement (<span id="preselect-m1-count">0</span> cochés)</p>
-                <div id="preselect-m1-list" class="preselect-list"></div>
-                <p class="section-label" style="margin-top:12px;">Manche 4 — Duels d’Influence (<span id="preselect-m4-count">0</span> cochés)</p>
-                <div id="preselect-m4-list" class="preselect-list"></div>
-                <button type="button" id="save-preselect-btn" class="btn btn-secondary btn-sm btn-block" style="margin-top:10px;">
-                  Enregistrer la pré-sélection
-                </button>
-              </div>
-            </details>
-
-            <details class="panel-details">
               <summary>Aperçu des dilemmes chargés</summary>
               <div id="dilemma-preview-list" class="dilemma-preview-list"></div>
             </details>
           </div>
 
+          <!-- Settings & Scoring -->
           <div class="card card-compact">
-            <p class="section-label">Paramètres & Barème</p>
+            <p class="section-label">Paramètres &amp; Barème</p>
             <form id="settings-form">
               <label class="inline-row" style="font-size:0.88rem;font-weight:700;margin-bottom:10px;cursor:pointer;">
                 <input id="set-show-autoscale" type="checkbox" />
@@ -236,6 +569,7 @@
   </main>
 
   <script src="/common.js"></script>
+  <script src="/fx.js"></script>
   <script src="/player.js"></script>
   <script src="/host.js"></script>
 </body>

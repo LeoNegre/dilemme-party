@@ -7,21 +7,23 @@
   <meta name="description" content="Dilemme Party — Jeu de dilemmes multijoueur 100 % hors-ligne en réseau local." />
   <title>Dilemme Party</title>
   <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/fx.css" />
 </head>
 <body>
   <main class="app-shell">
     <header class="topbar">
       <div class="topbar-brand">
         <span class="brand-mark" aria-hidden="true">D</span>
-        <span>Dilemme Party</span>
+        <span class="topbar-title">Dilemme Party</span>
       </div>
       <div class="topbar-meta">
         <span id="player-score-badge" class="badge badge-score tabular hidden">0 pt</span>
-        <span id="conn-dot" class="conn-dot" title="Connecté"></span>
+        <span id="player-sound-slot" class="sound-slot"></span>
+        <span id="conn-dot" class="conn-dot" title="Connecté" aria-label="Statut de connexion"></span>
       </div>
     </header>
 
-    <div id="conn-banner" class="conn-banner hidden">
+    <div id="conn-banner" class="conn-banner hidden" role="status">
       Reconnexion en cours… Vérifiez que vous êtes toujours sur le Wi-Fi du jeu.
     </div>
 
@@ -29,17 +31,30 @@
   </main>
 
   <script src="/common.js"></script>
+  <script src="/fx.js"></script>
   <script src="/player.js"></script>
   <script>
     (() => {
       const D = window.Dilemme;
+      const FX = window.DilemmeFX;
       const root = document.getElementById('player-root');
       const scoreBadge = document.getElementById('player-score-badge');
+      const soundSlot = document.getElementById('player-sound-slot');
       const connDot = document.getElementById('conn-dot');
       const connBanner = document.getElementById('conn-banner');
 
+      if (FX) {
+        FX.init();
+        if (soundSlot && typeof FX.createSoundButton === 'function') {
+          soundSlot.appendChild(FX.createSoundButton({ compact: true }));
+        }
+      }
+
+      let lastScore = null;
+
       const controller = window.DilemmePlayer.createController({
         container: root,
+        enablePhaseFx: true,
         onAfterJoin: (res) => {
           stream.restart();
           if (res && res.state) updateView(res.state);
@@ -49,10 +64,18 @@
 
       function updateView(state) {
         if (state && state.me) {
-          scoreBadge.textContent = `${state.me.score} pt${state.me.score > 1 ? 's' : ''}`;
+          const score = Number(state.me.score || 0);
+          scoreBadge.textContent = `${score} pt${score > 1 ? 's' : ''}`;
           scoreBadge.classList.remove('hidden');
+          if (lastScore !== null && score > lastScore) {
+            scoreBadge.classList.remove('fx-score-pop');
+            void scoreBadge.offsetWidth;
+            scoreBadge.classList.add('fx-score-pop');
+          }
+          lastScore = score;
         } else {
           scoreBadge.classList.add('hidden');
+          lastScore = null;
         }
         controller.render(state);
       }
@@ -62,6 +85,7 @@
         onState: updateView,
         onConnection: (ok) => {
           connDot.classList.toggle('offline', !ok);
+          connDot.title = ok ? 'Connecté' : 'Reconnexion en cours…';
           connBanner.classList.toggle('hidden', ok);
         },
         onKicked: () => {

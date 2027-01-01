@@ -560,9 +560,22 @@ function httpRequest(port, reqPath, { method = 'GET', headers = {}, body = null 
     const port = server.address().port;
 
     try {
-      for (const route of ['/', '/host', '/tv', '/styles.css', '/common.js', '/player.js']) {
+      for (const [route, expectedMime] of [
+        ['/', 'text/html'],
+        ['/host', 'text/html'],
+        ['/tv', 'text/html'],
+        ['/styles.css', 'text/css'],
+        ['/fx.css', 'text/css'],
+        ['/common.js', 'application/javascript'],
+        ['/player.js', 'application/javascript'],
+        ['/fx.js', 'application/javascript'],
+      ]) {
         const res = await httpRequest(port, route);
         assert.strictEqual(res.status, 200, `Expected 200 for ${route}`);
+        assert(
+          (res.headers['content-type'] || '').includes(expectedMime),
+          `Expected ${expectedMime} for ${route}, got ${res.headers['content-type']}`
+        );
       }
 
       const qrRes = await httpRequest(port, '/api/qr?url=http://192.168.43.1:3000');
@@ -612,6 +625,312 @@ function httpRequest(port, reqPath, { method = 'GET', headers = {}, body = null 
       const snap = await httpRequest(port, `/api/state?token=${encodeURIComponent(j1.json.token)}`);
       assert.strictEqual(snap.json.state.phase, 'predict');
       assert.strictEqual(snap.json.state.round.voterCount, 2);
+      assert.strictEqual(snap.headers['x-content-type-options'], 'nosniff');
+
+      // Malformed JSON rejected cleanly with 400
+      const badJson = await new Promise((resolve, reject) => {
+        const req = http.request(
+          {
+            hostname: '127.0.0.1',
+            port,
+            path: '/api/join',
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+          },
+          (res) => {
+            const chunks = [];
+            res.on('data', (c) => chunks.push(c));
+            res.on('end', () => resolve({ status: res.statusCode, text: Buffer.concat(chunks).toString('utf8') }));
+          }
+        );
+        req.on('error', reject);
+        req.write('{not valid json');
+        req.end();
+      });
+      assert.strictEqual(badJson.status, 400);
+      assert.strictEqual(JSON.parse(badJson.text).ok, false);
+    } finally {
+      delete process.env.HOST_PIN;
+      await new Promise((resolve) => server.close(resolve));
+      cleanupDir(dir);
+    }
+  });
+
+  await test('CSV: Google Sheets published /d/e/.../pubhtml URL converts to /pub?output=csv', () => {
+    const pubHtml = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTestSheetId/pubhtml#gid=12345';
+    assert.strictEqual(
+      csv.googleSheetToCsvUrl(pubHtml),
+      'https://docs.google.com/spreadsheets/d/e/2PACX-1vTestSheetId/pub?output=csv&gid=12345'
+    );
+  });
+
+  await test('Show: showTargetDilemmaIds dedicated queue works regardless of warmupCount and never repeats in deck', () => {
+    // Case A: warmupCount (1) < showWarmupDilemmaIds.length (3)
+    const dirA = makeTempDataDir();
+    try {
+      const g = new GameEngine(dirA);
+      const players = Array.from({ length: 6 }, (_, i) => g.joinPlayer(`A${i + 1}`));
+      g.updateSettings({
+        showAutoScale: false,
+        showWarmupCount: 1,
+        showAuthorCount: 0,
+        showTargetCount: 3,
+        showDebateCount: 2,
+        showWarmupDilemmaIds: [1, 2, 3],
+        showTargetDilemmaIds: [4, 5, 6],
+        showDebateDilemmaIds: [7, 8],
+        shuffle: false,
+      });
+
+      g.startShow();
+      // Stage 1: only 1 warmup -> ID 1
+      assert.strictEqual(g.state.show.stage, 1);
+      assert.strictEqual(g.state.currentRound.dilemma.id, 1);
+      for (const p of players) g.submitVote(p.token, 'A');
+      for (const p of players) g.submitPrediction(p.token, 6);
+      g.nextRound();
+
+      // Stage 2 skipped (authorCount=0) -> Stage 3 MUST get [4, 5, 6], NOT [2, 3, 4]
+      assert.strictEqual(g.state.show.stage, 3);
+      const stage3Ids = [];
+      for (let i = 0; i < 3; i++) {
+        stage3Ids.push(g.state.currentRound.dilemma.id);
+        const tid = g.state.currentRound.targetId;
+        g.submitVote(g.getPlayerById(tid).token, 'A', true);
+        for (const p of players) {
+          if (p.id !== tid) g.submitGuess(p.token, 'A', false);
+        }
+        g.nextRound();
+      }
+      assert.deepStrictEqual(stage3Ids, [4, 5, 6]);
+
+      // Stage 4 MUST get [7, 8]
+      assert.strictEqual(g.state.show.stage, 4);
+      const stage4Ids = [];
+      for (let i = 0; i < 2; i++) {
+        const round = g.state.currentRound;
+        stage4Ids.push(round.dilemma.id);
+        const jury = players.filter((p) => p.id !== round.advocateAId && p.id !== round.advocateBId);
+        jury.forEach((p) => g.submitVote(p.token, 'A'));
+        jury.forEach((p) => g.submitVote(p.token, 'B'));
+        g.nextRound();
+      }
+      assert.deepStrictEqual(stage4Ids, [7, 8]);
+      assert.strictEqual(g.state.status, 'finished');
+    } finally {
+      cleanupDir(dirA);
+    }
+
+    // Case B: warmupCount (5) > showWarmupDilemmaIds.length (3) — Stage 1 must NOT steal targetIds [4,5,6] or debateIds [7,8]
+    const dirB = makeTempDataDir();
+    try {
+      const g = new GameEngine(dirB);
+      const players = Array.from({ length: 6 }, (_, i) => g.joinPlayer(`B${i + 1}`));
+      g.updateSettings({
+        showAutoScale: false,
+        showWarmupCount: 5,
+        showAuthorCount: 0,
+        showTargetCount: 3,
+        showDebateCount: 2,
+        showWarmupDilemmaIds: [1, 2, 3],
+        showTargetDilemmaIds: [4, 5, 6],
+        showDebateDilemmaIds: [7, 8],
+        shuffle: true,
+      });
+
+      g.startShow();
+      const stage1Ids = [];
+      for (let i = 0; i < 5; i++) {
+        stage1Ids.push(g.state.currentRound.dilemma.id);
+        for (const p of players) g.submitVote(p.token, 'A');
+        for (const p of players) g.submitPrediction(p.token, 6);
+        g.nextRound();
+      }
+      assert.deepStrictEqual(stage1Ids.slice(0, 3), [1, 2, 3]);
+      for (const reserved of [4, 5, 6, 7, 8]) {
+        assert.strictEqual(stage1Ids.includes(reserved), false, `Warmup stole reserved dilemma #${reserved}`);
+      }
+
+      const stage3Ids = [];
+      for (let i = 0; i < 3; i++) {
+        stage3Ids.push(g.state.currentRound.dilemma.id);
+        const tid = g.state.currentRound.targetId;
+        g.submitVote(g.getPlayerById(tid).token, 'B', true);
+        for (const p of players) {
+          if (p.id !== tid) g.submitGuess(p.token, 'B', false);
+        }
+        g.nextRound();
+      }
+      assert.deepStrictEqual(stage3Ids, [4, 5, 6]);
+    } finally {
+      cleanupDir(dirB);
+    }
+  });
+
+  await test('Engine: reconnect duplicate name guard, mid-round kicks, rerollTarget no-duplicate & debate revealVotes fallback', () => {
+    const dir = makeTempDataDir();
+    try {
+      const g = new GameEngine(dir);
+      const p1 = g.joinPlayer('Alice');
+      const p2 = g.joinPlayer('Bob');
+      const p3 = g.joinPlayer('Chloé');
+      const p4 = g.joinPlayer('David');
+      const p5 = g.joinPlayer('Eva');
+
+      // Reconnecting with same name works, renaming to another active player's name throws
+      assert.strictEqual(g.joinPlayer('Alice', p1.token).id, p1.id);
+      assert.throws(() => g.joinPlayer('bob', p1.token));
+
+      // Classic predict phase kick recalculates voterCount and clamps predictions
+      g.startGame('classic');
+      for (const p of [p1, p2, p3, p4, p5]) g.submitVote(p.token, 'A');
+      assert.strictEqual(g.state.phase, 'predict');
+      assert.strictEqual(g.state.currentRound.voterCount, 5);
+      g.submitPrediction(p1.token, 5);
+      g.kickPlayer(p5.id);
+      assert.strictEqual(g.state.currentRound.voterCount, 4);
+      assert.strictEqual(g.state.currentRound.predictions[p1.id], 4);
+      g.submitPrediction(p2.token, 4);
+      g.submitPrediction(p3.token, 4);
+      g.submitPrediction(p4.token, 4);
+      assert.strictEqual(g.state.phase, 'reveal');
+
+      // Minority hunt_minority: kicking sole minority resolves immediately as unanimous
+      g.nextRound('minority');
+      g.submitVote(p1.token, 'A');
+      g.submitVote(p2.token, 'A');
+      g.submitVote(p3.token, 'A');
+      g.submitVote(p4.token, 'B');
+      assert.strictEqual(g.state.phase, 'hunt_minority');
+      g.submitAccusation(p1.token, p4.id);
+      g.kickPlayer(p4.id);
+      assert.strictEqual(g.state.phase, 'reveal');
+      assert.strictEqual(g.state.currentRound.minorityOutcome, 'unanimous');
+
+      // Debate revealVotes includes jury fallback votes after forceAdvance
+      const p6 = g.joinPlayer('Félix');
+      const p7 = g.joinPlayer('Gaby');
+      g.nextRound('debate');
+      const dRound = g.state.currentRound;
+      const jury = [p1, p2, p3, p6, p7].filter((p) => p.id !== dRound.advocateAId && p.id !== dRound.advocateBId);
+      jury.forEach((p) => g.submitVote(p.token, 'A'));
+      assert.strictEqual(g.state.phase, 'debate_vote2');
+      // Only first jury member re-votes B; others fall back to vote1 ('A') on forceAdvance
+      g.submitVote(jury[0].token, 'B');
+      g.forceAdvance();
+      assert.strictEqual(g.state.phase, 'reveal');
+      g.revealVotes();
+      const dView = g.getViewState({ playerToken: p1.token });
+      assert.strictEqual(dView.round.votersByOption.A.length + dView.round.votersByOption.B.length, jury.length);
+      assert.deepStrictEqual(dView.round.votersByOption.B, [jury[0].name]);
+
+      // Stage 3 rerollTarget never leaves a duplicate in targetQueue
+      g.resetGame({ keepPlayers: true });
+      g.updateSettings({
+        showAutoScale: false,
+        showWarmupCount: 0,
+        showAuthorCount: 0,
+        showTargetCount: 3,
+        showDebateCount: 0,
+      });
+      g.startShow();
+      assert.strictEqual(g.state.show.stage, 3);
+      const queuedId = g.state.show.targetQueue[0];
+      g.rerollTarget(queuedId);
+      assert.strictEqual(g.state.currentRound.targetId, queuedId);
+      assert.strictEqual(g.state.show.targetQueue.includes(queuedId), false, 'targetQueue must not duplicate active target');
+    } finally {
+      cleanupDir(dir);
+    }
+  });
+
+  await test('HTTP Server: POST /api/host/jingle (PIN auth, validation, SSE broadcast, /api/state 8s window)', async () => {
+    const dir = makeTempDataDir();
+    process.env.HOST_PIN = '5678';
+    const { server, game } = createAppServer({ dataDir: dir });
+
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = server.address().port;
+
+    try {
+      // 1) Unauthorized rejected
+      const unauth = await httpRequest(port, '/api/host/jingle', {
+        method: 'POST',
+        body: { name: 'drumroll' },
+      });
+      assert.strictEqual(unauth.status, 401);
+
+      // 2) Invalid jingle name rejected with 400
+      const invalid = await httpRequest(port, '/api/host/jingle', {
+        method: 'POST',
+        headers: { 'X-Host-Pin': '5678' },
+        body: { name: 'airhorn_invalid' },
+      });
+      assert.strictEqual(invalid.status, 400);
+      assert.strictEqual(invalid.json.ok, false);
+
+      // 3) Connect an SSE client and verify `event: jingle` arrives live
+      const sseReceived = new Promise((resolve, reject) => {
+        const req = http.get({ hostname: '127.0.0.1', port, path: '/api/events' }, (res) => {
+          assert.strictEqual(res.statusCode, 200);
+          let buf = '';
+          res.on('data', (chunk) => {
+            buf += chunk.toString('utf8');
+            const match = buf.match(/event: jingle\ndata: (\{[^\n]+\})\n\n/);
+            if (match) {
+              req.destroy();
+              resolve(JSON.parse(match[1]));
+            }
+          });
+        });
+        req.on('error', (err) => {
+          if (err && err.code !== 'ECONNRESET') reject(err);
+        });
+      });
+
+      // Give SSE connection a brief moment to register
+      await new Promise((r) => setTimeout(r, 40));
+
+      // 4) Trigger valid jingle
+      const validNames = ['drumroll', 'applause', 'gong', 'win', 'lose', 'fanfare', 'start'];
+      const firstRes = await httpRequest(port, '/api/host/jingle', {
+        method: 'POST',
+        headers: { 'X-Host-Pin': '5678' },
+        body: { name: validNames[0] },
+      });
+      assert.strictEqual(firstRes.status, 200);
+      assert.strictEqual(firstRes.json.ok, true);
+      assert.strictEqual(firstRes.json.jingle.name, 'drumroll');
+      assert(typeof firstRes.json.jingle.id === 'string' && firstRes.json.jingle.id.length > 4);
+      assert(typeof firstRes.json.jingle.ts === 'number');
+
+      const sseEvent = await sseReceived;
+      assert.deepStrictEqual(sseEvent, firstRes.json.jingle);
+
+      // Verify remaining valid names also succeed
+      for (const name of validNames.slice(1)) {
+        const r = await httpRequest(port, '/api/host/jingle', {
+          method: 'POST',
+          headers: { 'X-Host-Pin': '5678' },
+          body: { name },
+        });
+        assert.strictEqual(r.status, 200, `Expected 200 for jingle '${name}'`);
+        assert.strictEqual(r.json.jingle.name, name);
+      }
+
+      // 5) /api/state includes lastJingle when recent (<= 8s)
+      const stateFresh = await httpRequest(port, '/api/state');
+      assert.strictEqual(stateFresh.status, 200);
+      assert(stateFresh.json.state.lastJingle !== null);
+      assert.strictEqual(stateFresh.json.state.lastJingle.name, 'start');
+
+      // 6) /api/state returns lastJingle: null once older than 8s, and lastJingle is NOT persisted on disk
+      game.lastJingle.ts = Date.now() - 9000;
+      const stateExpired = await httpRequest(port, '/api/state');
+      assert.strictEqual(stateExpired.json.state.lastJingle, null);
+
+      const diskState = JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8'));
+      assert.strictEqual(diskState.lastJingle, undefined);
     } finally {
       delete process.env.HOST_PIN;
       await new Promise((resolve) => server.close(resolve));

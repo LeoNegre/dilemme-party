@@ -6,7 +6,26 @@
 window.DilemmePlayer = (() => {
   const D = window.Dilemme;
 
-  function createController({ container, onAfterJoin, onAction }) {
+  function getFX() {
+    return window.DilemmeFX || null;
+  }
+
+  function unlockFX() {
+    const f = getFX();
+    if (f && typeof f.unlock === 'function') f.unlock();
+  }
+
+  function playSfx(name) {
+    const f = getFX();
+    if (f && typeof f.play === 'function') f.play(name);
+  }
+
+  function vibrateFX(pattern) {
+    const f = getFX();
+    if (f && typeof f.vibrate === 'function') f.vibrate(pattern);
+  }
+
+  function createController({ container, onAfterJoin, onAction, enablePhaseFx = false }) {
     let draft = {
       roundKey: '',
       predA: null,
@@ -14,11 +33,350 @@ window.DilemmePlayer = (() => {
       guessBanco: false,
       targetChoice: null,
       accusedId: null,
+      revealMySecret: false,
       submitting: false,
+    };
+
+    let isDraggingSlider = false;
+    let lastScreenKey = '';
+    let tickInterval = null;
+    let activeDeadlineMs = null;
+
+    const fxState = {
+      initialized: false,
+      status: null,
+      phase: null,
+      roundNumber: 0,
+      stage: 0,
+      revealKey: '',
+      finishedFired: false,
+      lastTickSec: null,
     };
 
     function notifyAction() {
       if (onAction) onAction();
+    }
+
+    function stopTickTimer() {
+      if (tickInterval) {
+        clearInterval(tickInterval);
+        tickInterval = null;
+      }
+      activeDeadlineMs = null;
+    }
+
+    function syncCountdownTicks(state) {
+      if (!enablePhaseFx || !state || state.status !== 'playing') {
+        stopTickTimer();
+        fxState.lastTickSec = null;
+        return;
+      }
+      const round = state.round || {};
+      const deadline = round.timerEndsAt || round.endsAt || state.timerEndsAt || null;
+      const directRem =
+        typeof round.remainingSeconds === 'number'
+          ? round.remainingSeconds
+          : typeof round.remainingSec === 'number'
+            ? round.remainingSec
+            : null;
+
+      if (directRem !== null) {
+        const sec = Math.ceil(directRem);
+        if (sec >= 1 && sec <= 5 && sec !== fxState.lastTickSec) {
+          fxState.lastTickSec = sec;
+          playSfx('tick');
+        }
+      }
+
+      if (deadline && typeof deadline === 'number') {
+        if (activeDeadlineMs !== deadline) {
+          stopTickTimer();
+          activeDeadlineMs = deadline;
+          fxState.lastTickSec = null;
+          tickInterval = setInterval(() => {
+            const remSec = Math.ceil((activeDeadlineMs - Date.now()) / 1000);
+            if (remSec <= 0) {
+              stopTickTimer();
+              return;
+            }
+            if (remSec <= 5 && remSec !== fxState.lastTickSec) {
+              fxState.lastTickSec = remSec;
+              playSfx('tick');
+            }
+          }, 250);
+        }
+      } else {
+        stopTickTimer();
+      }
+    }
+
+    function isPlayerChampion(state) {
+      if (!state || !state.me) return { isChampion: false, isTied: false };
+      const lb = state.leaderboard || [];
+      if (!lb.length) return { isChampion: false, isTied: false };
+      const topScore = lb[0].score;
+      const leaders = lb.filter((p) => p.score === topScore);
+      const isLeader = leaders.some((p) => p.id === state.me.id);
+      const isChampion = isLeader && (topScore > 0 || lb.length === 1);
+      return { isChampion, isTied: leaders.length > 1 };
+    }
+
+    function evaluatePlayerReveal(state) {
+      const round = state.round;
+      const results = (round && round.results) || {};
+      const breakdown = results.breakdown || [];
+      const myItem = breakdown.find((b) => b.playerId === state.me.id) || null;
+      const myDelta = results.deltas && state.me.id in results.deltas ? results.deltas[state.me.id] : 0;
+      const maxDelta = breakdown.reduce((m, item) => Math.max(m, Number(item.delta || 0)), 0);
+
+      if (round.mode === 'classic' && myItem) {
+        if (myItem.error === 0 && myDelta > 0) {
+          return {
+            kind: 'big_win',
+            title: '🎯 PILE POIL !',
+            subtitle: `+${myDelta} pts · Lecture parfaite du groupe !`,
+            tone: 'gold',
+            confetti: 'medium',
+          };
+        }
+        if (myDelta > 0 && myDelta === maxDelta && maxDelta >= 3) {
+          return {
+            kind: 'win',
+            title: '✨ TOP SCORE !',
+            subtitle: `${myItem.label} · +${myDelta} pts`,
+            tone: 'win',
+            confetti: 'small',
+          };
+        }
+        if (myItem.predictionA !== null && myDelta === 0) {
+          return { kind: 'lose' };
+        }
+      }
+
+      if (round.mode === 'interrogation' && myItem) {
+        if (myItem.banco && myItem.correct) {
+          return {
+            kind: 'big_win',
+            title: '🔥 BANCO RÉUSSI !',
+            subtitle: `+${myDelta} pts · Quelle intuition !`,
+            tone: 'banco',
+            confetti: 'medium',
+          };
+        }
+        if (myItem.banco && !myItem.correct) {
+          return {
+            kind: 'banco_lose',
+            title: '💥 BANCO RATÉ !',
+            subtitle: `${D.formatDelta(myDelta)} pts… La Cible t’a eu !`,
+            tone: 'lose',
+          };
+        }
+        if (myItem.isTarget) {
+          if (myItem.fooledCount >= 2 && myDelta > 0) {
+            return {
+              kind: 'big_win',
+              title: '🎭 POKER FACE !',
+              subtitle: `${myItem.fooledCount} joueurs piégés · +${myDelta} pts`,
+              tone: 'gold',
+              confetti: 'medium',
+            };
+          }
+          if (myItem.fooledCount === 0) {
+            return { kind: 'lose' };
+          }
+          if (myDelta > 0) {
+            return {
+              kind: 'win',
+              title: '😏 BIEN BLUFFÉ !',
+              subtitle: `${myItem.label} · +${myDelta} pts`,
+              tone: 'win',
+              confetti: 'small',
+            };
+          }
+        } else if (myItem.correct && myDelta > 0) {
+          return {
+            kind: 'win',
+            title: '✨ BIEN VU !',
+            subtitle: `Tu as percé la Cible · +${myDelta} pts`,
+            tone: 'win',
+            confetti: 'small',
+          };
+        } else if (myItem.choice && !myItem.correct) {
+          return { kind: 'lose' };
+        }
+      }
+
+      if (round.mode === 'minority' && myItem) {
+        if (myItem.role === 'minority') {
+          if (myItem.hunterAccusations === 0 && myDelta > 0) {
+            return {
+              kind: 'big_win',
+              title: '🥷 BLUFF PARFAIT !',
+              subtitle: `0 soupçon · +${myDelta} pts !`,
+              tone: 'gold',
+              confetti: 'medium',
+            };
+          }
+          if (myDelta > 0) {
+            return {
+              kind: 'win',
+              title: '🕵️ BIEN CACHÉ !',
+              subtitle: `${myItem.label} · +${myDelta} pts`,
+              tone: 'win',
+              confetti: 'small',
+            };
+          }
+          if (results.minorityOutcome === 'normal') {
+            return { kind: 'lose' };
+          }
+        } else if (myItem.role === 'majority' && myDelta > 0) {
+          return {
+            kind: 'win',
+            title: '🔎 MINORITÉ DÉMASQUÉE !',
+            subtitle: `${myItem.label} · +${myDelta} pts`,
+            tone: 'win',
+            confetti: 'small',
+          };
+        }
+      }
+
+      if (round.mode === 'debate' && myItem && myItem.isAdvocate) {
+        if (myItem.won) {
+          return {
+            kind: 'big_win',
+            title: '⚖️ DUEL REMPORTÉ !',
+            subtitle: `+${myDelta} pts · ${myItem.flipped} vote${myItem.flipped > 1 ? 's' : ''} retourné${myItem.flipped > 1 ? 's' : ''} !`,
+            tone: 'debate',
+            confetti: 'medium',
+          };
+        }
+        if (results.winnerSide && results.winnerSide !== 'tie') {
+          return { kind: 'lose' };
+        }
+      }
+
+      if (myDelta < 0) return { kind: 'lose' };
+      return { kind: 'neutral' };
+    }
+
+    function handlePhaseTransitions(state) {
+      if (!enablePhaseFx || !state || !state.me) return;
+
+      const f = getFX();
+      const status = state.status;
+      const round = state.round || null;
+      const phase = round ? round.phase : state.phase || null;
+      const roundNumber = round ? Number(round.roundNumber || 0) : 0;
+      const stage = state.show && state.show.active ? Number(state.show.stage || 0) : 0;
+      const revealKey = phase === 'reveal' ? `${roundNumber}:reveal` : '';
+
+      syncCountdownTicks(state);
+
+      if (!fxState.initialized) {
+        fxState.initialized = true;
+        fxState.status = status;
+        fxState.phase = phase;
+        fxState.roundNumber = roundNumber;
+        fxState.stage = stage;
+        fxState.revealKey = revealKey;
+        fxState.finishedFired = status === 'finished';
+        return;
+      }
+
+      const prevStatus = fxState.status;
+      const prevPhase = fxState.phase;
+      const prevRound = fxState.roundNumber;
+      const prevStage = fxState.stage;
+
+      if (status !== 'finished') {
+        fxState.finishedFired = false;
+      }
+
+      // 1. Entering final podium
+      if (status === 'finished' && !fxState.finishedFired) {
+        fxState.finishedFired = true;
+        const { isChampion, isTied } = isPlayerChampion(state);
+        if (isChampion && f && typeof f.celebrate === 'function') {
+          f.celebrate({
+            title: isTied ? '🏆 CO-CHAMPION !' : '🏆 CHAMPION DE LA SOIRÉE !',
+            subtitle: `${state.me.score} pt${state.me.score > 1 ? 's' : ''} — Bravo ${state.me.name} !`,
+            sound: 'fanfare',
+            confetti: 'grand',
+            fireworks: true,
+            tone: 'gold',
+            duration: 5000,
+          });
+        } else {
+          playSfx('fanfare');
+          if (f && typeof f.confetti === 'function') {
+            f.confetti({ intensity: 'medium', originY: 0.62 });
+          }
+          if (f && typeof f.fireworks === 'function') {
+            f.fireworks(2600);
+          }
+        }
+      }
+      // 2. Entering reveal (once per round)
+      else if (phase === 'reveal' && revealKey && revealKey !== fxState.revealKey) {
+        fxState.revealKey = revealKey;
+        const verdict = evaluatePlayerReveal(state);
+        if (verdict.kind === 'big_win' || verdict.kind === 'win') {
+          if (f && typeof f.celebrate === 'function') {
+            f.celebrate({
+              title: verdict.title,
+              subtitle: verdict.subtitle,
+              sound: 'win',
+              confetti: verdict.confetti,
+              fireworks: false,
+              tone: verdict.tone,
+              duration: verdict.kind === 'big_win' ? 3400 : 2500,
+            });
+          } else {
+            playSfx('win');
+          }
+        } else if (verdict.kind === 'banco_lose') {
+          if (f && typeof f.celebrate === 'function') {
+            f.celebrate({
+              title: verdict.title,
+              subtitle: verdict.subtitle,
+              sound: 'lose',
+              confetti: false,
+              fireworks: false,
+              tone: 'lose',
+              duration: 2800,
+            });
+          } else {
+            playSfx('lose');
+          }
+        } else if (verdict.kind === 'lose') {
+          playSfx('lose');
+          vibrateFX([35, 30, 35]);
+        } else {
+          playSfx('reveal');
+          vibrateFX(20);
+        }
+      }
+      // 3. Entering Duel d'Influence debate phases -> resonant gong!
+      else if (
+        (phase === 'debate_vote1' || phase === 'debate_vote2') &&
+        (phase !== prevPhase || roundNumber !== prevRound)
+      ) {
+        playSfx('gong');
+        vibrateFX([30, 40, 60]);
+      }
+      // 4. Game start (lobby -> playing) or new Show stage (1->2->3->4)
+      else if (
+        (prevStatus === 'lobby' && status === 'playing') ||
+        (stage > 0 && stage !== prevStage)
+      ) {
+        playSfx('start');
+        vibrateFX([20, 30, 20]);
+      }
+
+      fxState.status = status;
+      fxState.phase = phase;
+      fxState.roundNumber = roundNumber;
+      fxState.stage = stage;
     }
 
     function syncDraft(state) {
@@ -32,8 +390,10 @@ window.DilemmePlayer = (() => {
           guessBanco: false,
           targetChoice: null,
           accusedId: null,
+          revealMySecret: false,
           submitting: false,
         };
+        isDraggingSlider = false;
       }
       if (!state || !state.me || !round) return;
       if (round.phase === 'predict' && draft.predA === null) {
@@ -55,13 +415,34 @@ window.DilemmePlayer = (() => {
       }
     }
 
+    function renderJoinPlayersList(state) {
+      if (!state || !state.players || state.players.length === 0) return '';
+      return `
+        <div class="join-existing-wrap">
+          <p class="section-label">Déjà présents (${state.players.length})</p>
+          <div class="chips-wrap">
+            ${state.players
+              .map(
+                (p) =>
+                  `<span class="player-chip"><span class="chip-dot ${p.connected ? '' : 'offline'}"></span>${D.esc(p.name)}</span>`
+              )
+              .join('')}
+          </div>
+        </div>
+      `;
+    }
+
     function renderJoinCard(state) {
       const savedName = D.getSavedName();
       return `
         <div class="card">
-          <h1 class="card-title" style="font-size:1.5rem;">Rejoindre la partie</h1>
+          <div class="round-header">
+            <span class="badge badge-classic">Salon local</span>
+            <span class="badge badge-neutral">1 téléphone = 1 vote</span>
+          </div>
+          <h1 class="card-title join-title">Rejoindre la partie</h1>
           <p class="card-subtitle">
-            Entrez votre pseudo — ou un nom d’équipe si vous jouez à plusieurs sur ce téléphone (1 téléphone = 1 vote).
+            Entre ton pseudo — ou un nom d’équipe si vous jouez en binôme sur ce téléphone.
           </p>
           <form id="player-join-form">
             <div class="field">
@@ -71,9 +452,10 @@ window.DilemmePlayer = (() => {
                 class="input"
                 type="text"
                 maxlength="28"
-                placeholder="Ex. Léa & Tom"
+                placeholder="Ex. Léa ou Léa & Tom"
                 value="${D.esc(savedName)}"
                 autocomplete="nickname"
+                enterkeyhint="go"
                 required
               />
             </div>
@@ -81,57 +463,74 @@ window.DilemmePlayer = (() => {
               Entrer dans le jeu
             </button>
           </form>
-          ${state && state.players.length > 0 ? `
-            <div style="margin-top:18px;border-top:1px solid var(--border);padding-top:14px;">
-              <p class="section-label">Déjà présents (${state.players.length})</p>
-              <div class="chips-wrap">
-                ${state.players.map((p) => `<span class="player-chip"><span class="chip-dot ${p.connected ? '' : 'offline'}"></span>${D.esc(p.name)}</span>`).join('')}
-              </div>
-            </div>
-          ` : ''}
+          <div id="join-existing-slot">${renderJoinPlayersList(state)}</div>
         </div>
       `;
     }
 
     function renderLobby(state) {
       const upcoming = D.getModeMeta(state.upcomingMode);
+      const isShowMix = state.settings && state.settings.modePlan === 'mix';
+      const showPreview = state.showPreview || null;
       return `
         <div class="card">
           <div class="round-header">
-            <span class="badge ${upcoming.badgeClass}">Mode prévu : ${D.esc(upcoming.label)}</span>
+            <span class="badge ${upcoming.badgeClass}">
+              ${isShowMix ? 'Mode Soirée · 4 Manches' : `Mode : ${D.esc(upcoming.label)}`}
+            </span>
             <span class="badge badge-neutral tabular">${state.totalRounds} manche${state.totalRounds > 1 ? 's' : ''}</span>
           </div>
-          <h1 class="card-title" style="font-size:1.4rem;">Bienvenue, ${D.esc(state.me.name)} !</h1>
-          <p class="card-subtitle">En attente que l’hôte lance la partie…</p>
+          <h1 class="card-title" style="font-size:1.42rem;">Bienvenue, ${D.esc(state.me.name)} !</h1>
+          <p class="card-subtitle">Tu es prêt ! Regarde la TV en attendant que l’hôte lance la partie…</p>
 
           <div class="callout ${upcoming.calloutClass}">
-            <strong>${state.settings.modePlan === 'mix' ? 'Mode Soirée — 4 modes' : upcoming.label}</strong>
-            Le Panel, Vos Dilemmes, L’Interrogatoire (Oui/Non façon Squeezie), Minorité (bluff) et Duel d’Influence !
+            ${
+              isShowMix
+                ? `
+                  <strong>Programme de la soirée (4 Manches)</strong>
+                  <div class="lobby-stages-mini">
+                    <span class="stage-mini-pill">1. Échauffement</span>
+                    <span class="stage-mini-pill">2. Vos Dilemmes</span>
+                    <span class="stage-mini-pill">3. La Cible (Oui/Non)</span>
+                    <span class="stage-mini-pill">4. Duels d’Influence</span>
+                  </div>
+                  ${showPreview && showPreview.summary ? `<div class="lobby-preview-note">${D.esc(showPreview.summary)}</div>` : ''}
+                `
+                : `
+                  <strong>${D.esc(upcoming.label)}</strong>
+                  ${D.esc(upcoming.desc)}
+                `
+            }
           </div>
 
           <p class="section-label">Joueurs connectés (${state.players.length})</p>
           <div class="chips-wrap">
-            ${state.players.map((p) => `
+            ${state.players
+              .map(
+                (p) => `
               <span class="player-chip ${p.id === state.me.id ? 'acted' : ''} ${p.connected ? '' : 'offline'}">
                 <span class="chip-dot ${p.connected ? '' : 'offline'}"></span>
                 ${D.esc(p.name)}${p.id === state.me.id ? ' (toi)' : ''}
               </span>
-            `).join('')}
+            `
+              )
+              .join('')}
           </div>
         </div>
       `;
     }
 
     function renderWaitingProgress(round) {
-      const pct = round.expectedCount > 0 ? Math.min(100, Math.round((round.actedCount / round.expectedCount) * 100)) : 0;
+      const pct =
+        round.expectedCount > 0 ? Math.min(100, Math.round((round.actedCount / round.expectedCount) * 100)) : 0;
       return `
-        <div style="margin-top:16px;">
-          <div class="inline-row" style="justify-content:space-between;font-size:0.84rem;font-weight:700;color:var(--ink-secondary);margin-bottom:6px;">
+        <div class="waiting-progress-wrap" data-progress-slot="1">
+          <div class="inline-row waiting-progress-head">
             <span>Progression du groupe</span>
-            <span class="tabular">${round.actedCount} / ${round.expectedCount}</span>
+            <span class="tabular" data-progress-count="1">${round.actedCount} / ${round.expectedCount}</span>
           </div>
           <div class="progress-track">
-            <div class="progress-fill" style="width:${pct}%"></div>
+            <div class="progress-fill" data-progress-fill="1" style="width:${pct}%"></div>
           </div>
         </div>
       `;
@@ -151,15 +550,19 @@ window.DilemmePlayer = (() => {
             <button type="button" class="option-card opt-a ${myVote === 'A' ? 'selected' : ''}" data-action="vote" data-choice="A">
               <span class="option-letter">A</span>
               <span class="option-text">${D.esc(round.dilemma.optionA)}</span>
-              ${myVote === 'A' ? '<span class="option-check">✓</span>' : ''}
+              ${myVote === 'A' ? '<span class="option-check" aria-hidden="true">✓</span>' : ''}
             </button>
             <button type="button" class="option-card opt-b ${myVote === 'B' ? 'selected' : ''}" data-action="vote" data-choice="B">
               <span class="option-letter">B</span>
               <span class="option-text">${D.esc(round.dilemma.optionB)}</span>
-              ${myVote === 'B' ? '<span class="option-check">✓</span>' : ''}
+              ${myVote === 'B' ? '<span class="option-check" aria-hidden="true">✓</span>' : ''}
             </button>
           </div>
-          ${myVote ? `<p class="card-subtitle" style="margin:14px 0 0;text-align:center;font-weight:700;color:var(--ok);">Vote enregistré (${myVote}) — tu peux encore le modifier.</p>` : ''}
+          ${
+            myVote
+              ? `<p class="vote-confirm-msg">✓ Vote enregistré (${myVote}) — tu peux encore le modifier.</p>`
+              : ''
+          }
           ${renderWaitingProgress(round)}
         </div>
       `;
@@ -184,30 +587,34 @@ window.DilemmePlayer = (() => {
           <h2 class="dilemma-prompt" style="font-size:1.18rem;margin-bottom:12px;">
             Sur ${total} votant${total > 1 ? 's' : ''}, combien ont choisi A ou B ?
           </h2>
-          ${state.me.myVote ? `
+          ${
+            state.me.myVote
+              ? `
             <div style="margin-bottom:14px;">
               <span class="badge ${state.me.myVote === 'A' ? 'badge-a' : 'badge-b'}">
                 Rappel : tu as voté ${state.me.myVote}
               </span>
             </div>
-          ` : ''}
+          `
+              : ''
+          }
 
           <div class="mirror-readout">
             <div class="mirror-side a">
               <div class="mirror-num" id="mirror-num-a">${valA}</div>
               <div class="mirror-label">pour A</div>
-              <div style="font-size:0.74rem;margin-top:4px;opacity:0.85;">${D.esc(round.dilemma.optionA)}</div>
+              <div class="mirror-opt-preview">${D.esc(round.dilemma.optionA)}</div>
             </div>
             <div class="mirror-sep">·</div>
             <div class="mirror-side b">
               <div class="mirror-num" id="mirror-num-b">${valB}</div>
               <div class="mirror-label">pour B</div>
-              <div style="font-size:0.74rem;margin-top:4px;opacity:0.85;">${D.esc(round.dilemma.optionB)}</div>
+              <div class="mirror-opt-preview">${D.esc(round.dilemma.optionB)}</div>
             </div>
           </div>
 
           <div class="slider-row">
-            <button type="button" class="step-btn" id="pred-minus" aria-label="Retirer 1 à A">−</button>
+            <button type="button" class="step-btn" id="pred-minus" aria-label="Retirer 1 à A" ${total === 0 ? 'disabled' : ''}>−</button>
             <input
               type="range"
               id="pred-slider"
@@ -218,8 +625,9 @@ window.DilemmePlayer = (() => {
               value="${valA}"
               style="--pct:${pct}%"
               aria-label="Nombre de votes pour A"
+              ${total === 0 ? 'disabled' : ''}
             />
-            <button type="button" class="step-btn" id="pred-plus" aria-label="Ajouter 1 à A">+</button>
+            <button type="button" class="step-btn" id="pred-plus" aria-label="Ajouter 1 à A" ${total === 0 ? 'disabled' : ''}>+</button>
           </div>
 
           <button type="button" id="pred-submit-btn" class="btn btn-accent btn-block">
@@ -228,7 +636,11 @@ window.DilemmePlayer = (() => {
           <p class="card-subtitle" style="margin:10px 0 0;font-size:0.8rem;text-align:center;">
             Pile poil +${s.classicExact} · ±1 → +${s.classicOff1} · ±2 → +${s.classicOff2}
           </p>
-          ${confirmed ? `<p style="margin:8px 0 0;text-align:center;font-weight:700;font-size:0.88rem;color:var(--ok);">Prédiction enregistrée (${state.me.myPrediction} A · ${total - state.me.myPrediction} B)</p>` : ''}
+          ${
+            confirmed
+              ? `<p class="vote-confirm-msg">✓ Prédiction enregistrée (${state.me.myPrediction} A · ${total - state.me.myPrediction} B)</p>`
+              : ''
+          }
           ${renderWaitingProgress(round)}
         </div>
       `;
@@ -241,11 +653,11 @@ window.DilemmePlayer = (() => {
         return `
           <div class="card">
             <div class="round-header">
-              <span class="badge badge-interrogation">L’Interrogatoire · Tu es la Cible !</span>
+              <span class="badge badge-interrogation">🎯 Tu es la Cible !</span>
               <span class="badge badge-neutral tabular">Manche ${round.roundNumber} / ${state.totalRounds}</span>
             </div>
             <div class="callout callout-interrogation">
-              <strong>Ne montre pas ton écran !</strong>
+              <strong>Cache ton écran !</strong>
               Choisis secrètement A ou B et verrouille ton choix. Ensuite, réponds uniquement par <strong>Oui ou Non</strong> aux questions du groupe.
             </div>
             <h2 class="dilemma-prompt">${D.esc(round.dilemma.prompt)}</h2>
@@ -253,16 +665,16 @@ window.DilemmePlayer = (() => {
               <button type="button" class="option-card opt-a ${chosen === 'A' ? 'selected' : ''}" data-action="target-pick" data-choice="A">
                 <span class="option-letter">A</span>
                 <span class="option-text">${D.esc(round.dilemma.optionA)}</span>
-                ${chosen === 'A' ? '<span class="option-check">✓</span>' : ''}
+                ${chosen === 'A' ? '<span class="option-check" aria-hidden="true">✓</span>' : ''}
               </button>
               <button type="button" class="option-card opt-b ${chosen === 'B' ? 'selected' : ''}" data-action="target-pick" data-choice="B">
                 <span class="option-letter">B</span>
                 <span class="option-text">${D.esc(round.dilemma.optionB)}</span>
-                ${chosen === 'B' ? '<span class="option-check">✓</span>' : ''}
+                ${chosen === 'B' ? '<span class="option-check" aria-hidden="true">✓</span>' : ''}
               </button>
             </div>
             <button type="button" id="target-lock-btn" class="btn btn-accent btn-block" style="margin-top:14px;" ${chosen ? '' : 'disabled'}>
-              Verrouiller mon choix secret (${chosen || '…'})
+              🔒 Verrouiller mon choix secret (${chosen || '…'})
             </button>
           </div>
         `;
@@ -275,16 +687,16 @@ window.DilemmePlayer = (() => {
             <span class="badge badge-neutral tabular">Manche ${round.roundNumber} / ${state.totalRounds}</span>
           </div>
           <div class="callout callout-interrogation">
-            <strong>La Cible est ${D.esc(round.targetName || '…')}</strong>
+            <strong>🎯 La Cible est ${D.esc(round.targetName || '…')}</strong>
             Attends qu’elle verrouille son choix secret, puis posez-lui vos questions (elle ne répond que par <strong>Oui ou Non</strong>) !
           </div>
           <h2 class="dilemma-prompt">${D.esc(round.dilemma.prompt)}</h2>
           <div class="options-stack">
-            <div class="option-card opt-a" style="cursor:default;">
+            <div class="option-card opt-a option-readonly">
               <span class="option-letter">A</span>
               <span class="option-text">${D.esc(round.dilemma.optionA)}</span>
             </div>
-            <div class="option-card opt-b" style="cursor:default;">
+            <div class="option-card opt-b option-readonly">
               <span class="option-letter">B</span>
               <span class="option-text">${D.esc(round.dilemma.optionB)}</span>
             </div>
@@ -297,10 +709,11 @@ window.DilemmePlayer = (() => {
       const round = state.round;
       const s = state.settings;
       if (state.me.isTarget) {
+        const myChoice = state.me.myVote;
         return `
           <div class="card">
             <div class="round-header">
-              <span class="badge badge-interrogation">Tu es la Cible</span>
+              <span class="badge badge-interrogation">🎯 Tu es la Cible</span>
               <span class="badge badge-neutral tabular">Manche ${round.roundNumber} / ${state.totalRounds}</span>
             </div>
             <h2 class="dilemma-prompt">Choix verrouillé !</h2>
@@ -309,7 +722,21 @@ window.DilemmePlayer = (() => {
               Garde ton poker face pendant que les autres essaient de deviner ton choix.
               Tu gagnes <strong>+${s.interrogationTargetPerFooled} pt par joueur piégé</strong> (max +${s.interrogationTargetMax}).
             </div>
-            ${state.me.myVote ? `<p style="text-align:center;"><span class="badge ${state.me.myVote === 'A' ? 'badge-a' : 'badge-b'}">Ton choix secret : ${state.me.myVote}</span></p>` : ''}
+            ${
+              myChoice
+                ? `
+              <div class="secret-choice-wrap">
+                <button type="button" id="toggle-secret-choice-btn" class="secret-choice-pill ${draft.revealMySecret ? (myChoice === 'A' ? 'revealed-a' : 'revealed-b') : ''}">
+                  ${
+                    draft.revealMySecret
+                      ? `👁️ Ton choix secret : <strong>${D.esc(myChoice)}</strong> (toucher pour masquer)`
+                      : '🔒 Ton choix secret : ••• (toucher pour vérifier)'
+                  }
+                </button>
+              </div>
+            `
+                : ''
+            }
             ${renderWaitingProgress(round)}
           </div>
         `;
@@ -333,18 +760,18 @@ window.DilemmePlayer = (() => {
             <button type="button" class="option-card opt-a ${chosen === 'A' ? 'selected' : ''}" data-action="guess-pick" data-choice="A">
               <span class="option-letter">A</span>
               <span class="option-text">${D.esc(round.dilemma.optionA)}</span>
-              ${chosen === 'A' ? '<span class="option-check">✓</span>' : ''}
+              ${chosen === 'A' ? '<span class="option-check" aria-hidden="true">✓</span>' : ''}
             </button>
             <button type="button" class="option-card opt-b ${chosen === 'B' ? 'selected' : ''}" data-action="guess-pick" data-choice="B">
               <span class="option-letter">B</span>
               <span class="option-text">${D.esc(round.dilemma.optionB)}</span>
-              ${chosen === 'B' ? '<span class="option-check">✓</span>' : ''}
+              ${chosen === 'B' ? '<span class="option-check" aria-hidden="true">✓</span>' : ''}
             </button>
           </div>
 
-          <button type="button" id="banco-toggle-btn" class="banco-toggle ${banco ? 'active' : ''}">
+          <button type="button" id="banco-toggle-btn" class="banco-toggle ${banco ? 'active' : ''}" aria-pressed="${banco ? 'true' : 'false'}">
             <div>
-              <strong>Banco — Sûr à 100 % ?</strong>
+              <strong>🔥 Banco — Sûr à 100 % ?</strong>
               <span style="font-size:0.82rem;opacity:0.88;">Juste : +${s.interrogationBancoWin} pts · Faux : ${D.formatDelta(s.interrogationBancoLoss)} pts</span>
             </div>
             <span class="badge ${banco ? 'badge-interrogation' : 'badge-neutral'}">${banco ? 'ACTIF' : 'OFF'}</span>
@@ -353,7 +780,11 @@ window.DilemmePlayer = (() => {
           <button type="button" id="guess-submit-btn" class="btn btn-accent btn-block" style="margin-top:12px;" ${chosen ? '' : 'disabled'}>
             ${saved ? 'Mettre à jour mon pari' : 'Valider mon pari'}${chosen ? ` (${chosen}${banco ? ' · Banco' : ''})` : ''}
           </button>
-          ${saved ? `<p style="margin:8px 0 0;text-align:center;font-weight:700;font-size:0.88rem;color:var(--ok);">Pari enregistré : ${saved.choice}${saved.banco ? ' (Banco)' : ''}</p>` : ''}
+          ${
+            saved
+              ? `<p class="vote-confirm-msg">✓ Pari enregistré : ${saved.choice}${saved.banco ? ' (Banco 🔥)' : ''}</p>`
+              : ''
+          }
           ${renderWaitingProgress(round)}
         </div>
       `;
@@ -376,15 +807,15 @@ window.DilemmePlayer = (() => {
             <button type="button" class="option-card opt-a ${myVote === 'A' ? 'selected' : ''}" data-action="vote" data-choice="A">
               <span class="option-letter">A</span>
               <span class="option-text">${D.esc(round.dilemma.optionA)}</span>
-              ${myVote === 'A' ? '<span class="option-check">✓</span>' : ''}
+              ${myVote === 'A' ? '<span class="option-check" aria-hidden="true">✓</span>' : ''}
             </button>
             <button type="button" class="option-card opt-b ${myVote === 'B' ? 'selected' : ''}" data-action="vote" data-choice="B">
               <span class="option-letter">B</span>
               <span class="option-text">${D.esc(round.dilemma.optionB)}</span>
-              ${myVote === 'B' ? '<span class="option-check">✓</span>' : ''}
+              ${myVote === 'B' ? '<span class="option-check" aria-hidden="true">✓</span>' : ''}
             </button>
           </div>
-          ${myVote ? `<p class="card-subtitle" style="margin:14px 0 0;text-align:center;font-weight:700;color:var(--ok);">Vote secret enregistré (${myVote}).</p>` : ''}
+          ${myVote ? `<p class="vote-confirm-msg">✓ Vote secret enregistré (${myVote}).</p>` : ''}
           ${renderWaitingProgress(round)}
         </div>
       `;
@@ -410,34 +841,48 @@ window.DilemmePlayer = (() => {
           ${D.renderSplitBar(counts, round.dilemma)}
 
           <div class="callout ${isMinority ? 'callout-interrogation' : 'callout-minority'}">
-            ${isMinority ? `
-              <strong>Chut… Tu fais partie de la minorité (${minChoice}) !</strong>
+            ${
+              isMinority
+                ? `
+              <strong>🤫 Chut… Tu fais partie de la minorité (${minChoice}) !</strong>
               Bluffe à l’oral et désigne quelqu’un pour donner le change.
               0 soupçon : <strong>+${s.minorityBluffZero} pts</strong> · 1 soupçon : <strong>+${s.minorityBluffOne} pts</strong>.
-            ` : `
-              <strong>Chasse à la minorité !</strong>
+            `
+                : `
+              <strong>🔎 Chasse à la minorité !</strong>
               ${minCount} joueur${minCount > 1 ? 's ont' : ' a'} voté <strong>${minChoice}</strong>.
               Débattez à l’oral et désigne 1 joueur que tu soupçonnes (<strong>+${s.minorityHunterCorrect} pts</strong> si juste).
-            `}
+            `
+            }
           </div>
 
-          <div class="suspect-grid">
-            ${suspects.map((p) => `
-              <button
-                type="button"
-                class="suspect-chip ${draft.accusedId === p.id ? 'selected' : ''}"
-                data-action="accuse-pick"
-                data-player-id="${D.esc(p.id)}"
-              >
-                ${D.esc(p.name)}
-              </button>
-            `).join('')}
-          </div>
+          ${
+            suspects.length > 0
+              ? `
+            <div class="suspect-grid">
+              ${suspects
+                .map(
+                  (p) => `
+                <button
+                  type="button"
+                  class="suspect-chip ${draft.accusedId === p.id ? 'selected' : ''}"
+                  data-action="accuse-pick"
+                  data-player-id="${D.esc(p.id)}"
+                >
+                  ${D.esc(p.name)}
+                </button>
+              `
+                )
+                .join('')}
+            </div>
 
-          <button type="button" id="accuse-submit-btn" class="btn btn-accent btn-block" ${draft.accusedId ? '' : 'disabled'}>
-            ${saved ? 'Modifier mon soupçon' : 'Désigner ce joueur'}
-          </button>
-          ${saved ? `<p style="margin:8px 0 0;text-align:center;font-weight:700;font-size:0.88rem;color:var(--ok);">Soupçon enregistré.</p>` : ''}
+            <button type="button" id="accuse-submit-btn" class="btn btn-accent btn-block" ${draft.accusedId ? '' : 'disabled'}>
+              ${saved ? 'Modifier mon soupçon' : 'Désigner ce joueur'}
+            </button>
+            ${saved ? '<p class="vote-confirm-msg">✓ Soupçon enregistré.</p>' : ''}
+          `
+              : '<p class="card-subtitle" style="text-align:center;">Aucun autre joueur à désigner.</p>'
+          }
           ${renderWaitingProgress(round)}
         </div>
       `;
@@ -456,14 +901,14 @@ window.DilemmePlayer = (() => {
           <div class="card">
             ${D.renderStageBar(show)}
             <div class="round-header">
-              <span class="badge badge-classic">Tu es auteur !</span>
-              <span class="badge badge-neutral tabular">${submittedCount} / ${total} écrits</span>
+              <span class="badge badge-classic">✍️ Tu es auteur !</span>
+              <span class="badge badge-neutral tabular" data-write-count="1">${submittedCount} / ${total} écrits</span>
             </div>
             <h2 class="dilemma-prompt" style="font-size:1.25rem;margin-bottom:8px;">
               Invente ton pire dilemme !
             </h2>
             <p class="card-subtitle">
-              Il restera anonyme jusqu’à la révélation des votes.
+              Il restera <strong>100 % anonyme</strong> jusqu’à la révélation des votes.
             </p>
             <form id="write-dilemma-form">
               <div class="field">
@@ -482,9 +927,13 @@ window.DilemmePlayer = (() => {
                 ${saved ? 'Mettre à jour mon dilemme' : 'Envoyer mon dilemme secret'}
               </button>
             </form>
-            ${saved ? '<p style="margin:10px 0 0;text-align:center;font-weight:700;font-size:0.88rem;color:var(--ok);">Dilemme envoyé ! En attente des autres auteurs…</p>' : ''}
+            ${
+              saved
+                ? '<p class="vote-confirm-msg">✓ Dilemme envoyé ! En attente des autres auteurs…</p>'
+                : ''
+            }
             <div style="margin-top:14px;">
-              <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+              <div class="progress-track"><div class="progress-fill" data-write-fill="1" style="width:${pct}%"></div></div>
             </div>
           </div>
         `;
@@ -494,21 +943,25 @@ window.DilemmePlayer = (() => {
         <div class="card">
           ${D.renderStageBar(show)}
           <div class="round-header">
-            <span class="badge badge-classic">Écriture en cours</span>
+            <span class="badge badge-classic">✍️ Écriture en cours</span>
             <span class="badge badge-neutral tabular">${submittedCount} / ${total} écrits</span>
           </div>
           <h2 class="dilemma-prompt" style="font-size:1.25rem;margin-bottom:8px;">
             Les auteurs inventent vos prochains dilemmes…
           </h2>
           <p class="card-subtitle">
-            Chaque dilemme sera joué anonymement juste après !
+            Chaque dilemme sera joué anonymement juste après, puis son auteur sera révélé par surprise !
           </p>
           <div class="chips-wrap" style="margin-bottom:14px;">
-            ${authors.map((a) => `
+            ${authors
+              .map(
+                (a) => `
               <span class="player-chip ${a.submitted ? 'acted' : ''}">
-                ${a.submitted ? '✓ ' : ''}${D.esc(a.name)}
+                ${a.submitted ? '✓ ' : '✍️ '}${D.esc(a.name)}
               </span>
-            `).join('')}
+            `
+              )
+              .join('')}
           </div>
           <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
         </div>
@@ -524,7 +977,7 @@ window.DilemmePlayer = (() => {
           <div class="card">
             ${D.renderStageBar(state.show)}
             <div class="round-header">
-              <span class="badge badge-debate">Duel d’Influence · Avocat du camp ${D.esc(side)}</span>
+              <span class="badge badge-debate">⚖️ Duel · Avocat du camp ${D.esc(side)}</span>
             </div>
             <div class="callout callout-debate">
               <strong>Tu défends l’option ${D.esc(side)} !</strong>
@@ -533,11 +986,11 @@ window.DilemmePlayer = (() => {
             </div>
             <h2 class="dilemma-prompt">${D.esc(round.dilemma.prompt)}</h2>
             <div class="options-stack">
-              <div class="option-card opt-${side.toLowerCase()} selected">
+              <div class="option-card opt-${side.toLowerCase()} selected option-readonly">
                 <span class="option-letter">${D.esc(side)}</span>
                 <span class="option-text">${D.esc(side === 'A' ? round.dilemma.optionA : round.dilemma.optionB)}</span>
               </div>
-              <div class="option-card opt-${side === 'A' ? 'b' : 'a'}" style="opacity:0.65;">
+              <div class="option-card opt-${side === 'A' ? 'b' : 'a'} option-readonly" style="opacity:0.65;">
                 <span class="option-letter">${side === 'A' ? 'B' : 'A'}</span>
                 <span class="option-text">${D.esc(side === 'A' ? round.dilemma.optionB : round.dilemma.optionA)}</span>
               </div>
@@ -552,25 +1005,30 @@ window.DilemmePlayer = (() => {
         <div class="card">
           ${D.renderStageBar(state.show)}
           <div class="round-header">
-            <span class="badge badge-debate">Duel d’Influence · 1er vote (avant débat)</span>
+            <span class="badge badge-debate">⚖️ Duel · 1er vote (avant débat)</span>
           </div>
-          <p class="card-subtitle" style="margin-bottom:8px;">
-            Avocat A : <strong>${D.esc(round.advocateAName || '—')}</strong> · Avocat B : <strong>${D.esc(round.advocateBName || '—')}</strong>
-          </p>
+          <div class="inline-row" style="flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+            <span class="advocate-tag a">A · ${D.esc(round.advocateAName || '—')}</span>
+            <span class="advocate-tag b">B · ${D.esc(round.advocateBName || '—')}</span>
+          </div>
           <h2 class="dilemma-prompt">${D.esc(round.dilemma.prompt)}</h2>
           <div class="options-stack">
             <button type="button" class="option-card opt-a ${myVote === 'A' ? 'selected' : ''}" data-action="vote" data-choice="A">
               <span class="option-letter">A</span>
               <span class="option-text">${D.esc(round.dilemma.optionA)}</span>
-              ${myVote === 'A' ? '<span class="option-check">✓</span>' : ''}
+              ${myVote === 'A' ? '<span class="option-check" aria-hidden="true">✓</span>' : ''}
             </button>
             <button type="button" class="option-card opt-b ${myVote === 'B' ? 'selected' : ''}" data-action="vote" data-choice="B">
               <span class="option-letter">B</span>
               <span class="option-text">${D.esc(round.dilemma.optionB)}</span>
-              ${myVote === 'B' ? '<span class="option-check">✓</span>' : ''}
+              ${myVote === 'B' ? '<span class="option-check" aria-hidden="true">✓</span>' : ''}
             </button>
           </div>
-          ${myVote ? `<p class="card-subtitle" style="margin:12px 0 0;text-align:center;font-weight:700;color:var(--ok);">1er vote enregistré (${myVote}) — écoute ensuite les plaidoyers !</p>` : ''}
+          ${
+            myVote
+              ? `<p class="vote-confirm-msg">✓ 1er vote enregistré (${myVote}) — écoute ensuite les plaidoyers !</p>`
+              : ''
+          }
           ${renderWaitingProgress(round)}
         </div>
       `;
@@ -584,7 +1042,7 @@ window.DilemmePlayer = (() => {
           <div class="card">
             ${D.renderStageBar(state.show)}
             <div class="round-header">
-              <span class="badge badge-debate">Duel · C’est le moment des plaidoyers !</span>
+              <span class="badge badge-debate">🎤 Duel · Place aux plaidoyers !</span>
             </div>
             ${round.countsBefore ? D.renderSplitBar(round.countsBefore, null) : ''}
             <div class="callout callout-debate">
@@ -592,7 +1050,10 @@ window.DilemmePlayer = (() => {
               Convaincs le jury de voter <strong>${D.esc(side)}</strong> au vote final.
             </div>
             <p class="card-subtitle" style="margin-bottom:6px;font-weight:700;">${D.esc(round.dilemma.prompt)}</p>
-            <p style="margin:0;font-weight:700;">${D.esc(side === 'A' ? round.dilemma.optionA : round.dilemma.optionB)}</p>
+            <div class="option-card opt-${side.toLowerCase()} selected option-readonly" style="margin-bottom:4px;">
+              <span class="option-letter">${D.esc(side)}</span>
+              <span class="option-text">${D.esc(side === 'A' ? round.dilemma.optionA : round.dilemma.optionB)}</span>
+            </div>
             ${renderWaitingProgress(round)}
           </div>
         `;
@@ -603,9 +1064,13 @@ window.DilemmePlayer = (() => {
         <div class="card">
           ${D.renderStageBar(state.show)}
           <div class="round-header">
-            <span class="badge badge-debate">Duel · Vote final (après débat)</span>
+            <span class="badge badge-debate">⚖️ Duel · Vote final (après débat)</span>
           </div>
-          ${round.countsBefore ? `<span class="dual-bar-tag">Score initial avant plaidoyers</span>${D.renderSplitBar(round.countsBefore, null)}` : ''}
+          ${
+            round.countsBefore
+              ? `<span class="dual-bar-tag">Score initial avant plaidoyers</span>${D.renderSplitBar(round.countsBefore, null)}`
+              : ''
+          }
           <div class="inline-row" style="flex-wrap:wrap;gap:6px;margin-bottom:10px;">
             <span class="advocate-tag a">A · ${D.esc(round.advocateAName || '—')}</span>
             <span class="advocate-tag b">B · ${D.esc(round.advocateBName || '—')}</span>
@@ -618,15 +1083,15 @@ window.DilemmePlayer = (() => {
             <button type="button" class="option-card opt-a ${myVote === 'A' ? 'selected' : ''}" data-action="vote" data-choice="A">
               <span class="option-letter">A</span>
               <span class="option-text">${D.esc(round.dilemma.optionA)}</span>
-              ${myVote === 'A' ? '<span class="option-check">✓</span>' : ''}
+              ${myVote === 'A' ? '<span class="option-check" aria-hidden="true">✓</span>' : ''}
             </button>
             <button type="button" class="option-card opt-b ${myVote === 'B' ? 'selected' : ''}" data-action="vote" data-choice="B">
               <span class="option-letter">B</span>
               <span class="option-text">${D.esc(round.dilemma.optionB)}</span>
-              ${myVote === 'B' ? '<span class="option-check">✓</span>' : ''}
+              ${myVote === 'B' ? '<span class="option-check" aria-hidden="true">✓</span>' : ''}
             </button>
           </div>
-          ${myVote ? `<p class="card-subtitle" style="margin:12px 0 0;text-align:center;font-weight:700;color:var(--ok);">Vote final enregistré (${myVote}).</p>` : ''}
+          ${myVote ? `<p class="vote-confirm-msg">✓ Vote final enregistré (${myVote}).</p>` : ''}
           ${renderWaitingProgress(round)}
         </div>
       `;
@@ -636,9 +1101,17 @@ window.DilemmePlayer = (() => {
       const round = state.round;
       const results = round.results || {};
       const meta = D.getModeMeta(round.mode);
-      const myDelta = results.deltas ? results.deltas[state.me.id] : 0;
+      const myDelta = results.deltas && state.me.id in results.deltas ? results.deltas[state.me.id] : 0;
       const myItem = (results.breakdown || []).find((b) => b.playerId === state.me.id);
-      const heroClass = myDelta > 0 ? 'positive' : myDelta < 0 ? 'negative' : '';
+      const verdict = evaluatePlayerReveal(state);
+      const heroClass =
+        verdict.kind === 'big_win'
+          ? 'positive jackpot'
+          : myDelta > 0
+            ? 'positive'
+            : myDelta < 0
+              ? 'negative'
+              : '';
 
       let headline = '';
       if (round.mode === 'classic') {
@@ -647,7 +1120,7 @@ window.DilemmePlayer = (() => {
         const tc = results.targetChoice;
         headline = `
           <div class="callout callout-interrogation" style="text-align:center;">
-            <strong>${D.esc(round.targetName || 'La Cible')} avait choisi ${D.esc(tc || '?')} !</strong>
+            <strong>🎯 ${D.esc(round.targetName || 'La Cible')} avait choisi ${D.esc(tc || '?')} !</strong>
             <div style="font-size:1.08rem;font-weight:800;margin-top:4px;">
               ${tc === 'A' ? D.esc(round.dilemma.optionA) : tc === 'B' ? D.esc(round.dilemma.optionB) : '—'}
             </div>
@@ -688,20 +1161,24 @@ window.DilemmePlayer = (() => {
               ? results.flippedToB
               : 0;
         headline = `
-          <div class="callout callout-debate" style="text-align:center;">
-            ${winnerName ? `
-              <strong>${D.esc(winnerName)} (camp ${D.esc(results.winnerSide)}) remporte le duel !</strong>
+          <div class="callout callout-debate ${winnerName ? 'fx-winner-pulse' : ''}" style="text-align:center;">
+            ${
+              winnerName
+                ? `
+              <strong>🏆 ${D.esc(winnerName)} (camp ${D.esc(results.winnerSide)}) remporte le duel !</strong>
               ${winFlips} vote${winFlips > 1 ? 's' : ''} retourné${winFlips > 1 ? 's' : ''} en sa faveur.
-            ` : `
+            `
+                : `
               <strong>Égalité !</strong>
               ${results.flippedToA || 0} vers A · ${results.flippedToB || 0} vers B.
-            `}
+            `
+            }
           </div>
           ${D.renderDualSplitBars(results.countsBefore, results.countsAfter || results.counts, round.dilemma)}
         `;
       }
 
-      const showHero = round.mode !== 'debate' || myItem;
+      const showHero = round.mode !== 'debate' || Boolean(myItem);
 
       return `
         <div class="card">
@@ -711,18 +1188,26 @@ window.DilemmePlayer = (() => {
             <span class="badge badge-neutral tabular">Manche ${round.roundNumber} / ${state.totalRounds}</span>
           </div>
 
-          <p class="card-subtitle" style="margin-bottom:6px;font-weight:700;">${D.esc(round.dilemma.prompt)}</p>
-          ${results.authorName ? `<div style="margin-bottom:10px;"><span class="badge badge-classic">Écrit par ${D.esc(results.authorName)}</span></div>` : ''}
+          <p class="card-subtitle" style="margin-bottom:8px;font-weight:700;color:var(--ink);">${D.esc(round.dilemma.prompt)}</p>
+          ${
+            results.authorName
+              ? `<div class="author-reveal-badge">✍️ Dilemme secret écrit par <strong>${D.esc(results.authorName)}</strong> !</div>`
+              : ''
+          }
 
-          ${showHero ? `
+          ${
+            showHero
+              ? `
             <div class="delta-hero ${heroClass}">
               <div>
-                <div style="font-size:0.8rem;opacity:0.85;font-weight:700;">Ton résultat</div>
+                <div style="font-size:0.8rem;opacity:0.88;font-weight:700;">Ton résultat</div>
                 <div style="font-size:1.05rem;font-weight:800;">${D.esc(myItem ? myItem.label : '—')}</div>
               </div>
-              <div class="points">${D.formatDelta(myDelta)} pt${Math.abs(myDelta) > 1 ? 's' : ''}</div>
+              <div class="points ${myDelta > 0 ? 'fx-score-pop' : ''}">${D.formatDelta(myDelta)} pt${Math.abs(myDelta) > 1 ? 's' : ''}</div>
             </div>
-          ` : ''}
+          `
+              : ''
+          }
 
           ${headline}
           ${round.votesRevealed && round.votersByOption ? D.renderVotersByOption(round.votersByOption) : ''}
@@ -744,14 +1229,27 @@ window.DilemmePlayer = (() => {
     }
 
     function renderFinished(state) {
+      const { isChampion, isTied } = isPlayerChampion(state);
       return `
         <div class="card">
           <div class="round-header">
-            <span class="badge badge-ok">Partie terminée</span>
+            <span class="badge badge-ok">🎉 Partie terminée</span>
             <span class="badge badge-neutral tabular">${state.roundIndex} manche${state.roundIndex > 1 ? 's' : ''}</span>
           </div>
+          ${
+            isChampion
+              ? `
+            <div class="champion-banner fx-winner-pulse fx-podium-glow">
+              <div class="champion-banner-title">${isTied ? '🏆 CO-CHAMPION DE LA SOIRÉE !' : '🏆 CHAMPION DE LA SOIRÉE !'}</div>
+              <div class="champion-banner-sub">Bravo ${D.esc(state.me.name)} · ${state.me.score} pt${state.me.score > 1 ? 's' : ''}</div>
+            </div>
+          `
+              : ''
+          }
           <h1 class="card-title" style="font-size:1.55rem;text-align:center;">Podium final</h1>
-          ${D.renderPodium(state.leaderboard)}
+          <div class="podium-wrap fx-podium-glow podium-animate">
+            ${D.renderPodium(state.leaderboard)}
+          </div>
           ${D.renderLeaderboard(state.leaderboard, state.me.id)}
           ${D.renderAwards(state.awards)}
         </div>
@@ -763,6 +1261,7 @@ window.DilemmePlayer = (() => {
       if (joinForm) {
         joinForm.addEventListener('submit', async (e) => {
           e.preventDefault();
+          unlockFX();
           const input = container.querySelector('#player-name-input');
           const btn = container.querySelector('#player-join-btn');
           const name = input ? input.value.trim() : '';
@@ -775,6 +1274,8 @@ window.DilemmePlayer = (() => {
             });
             D.setToken(res.token);
             D.setSavedName(res.name);
+            playSfx('join');
+            vibrateFX(20);
             D.showToast(`Bienvenue ${res.name} !`, 'ok');
             if (onAfterJoin) onAfterJoin(res);
           } catch (err) {
@@ -787,12 +1288,15 @@ window.DilemmePlayer = (() => {
 
       container.querySelectorAll('[data-action="vote"]').forEach((btn) => {
         btn.addEventListener('click', async () => {
+          unlockFX();
           const choice = btn.getAttribute('data-choice');
           try {
             await D.api('/api/action/vote', {
               method: 'POST',
               body: { choice },
             });
+            playSfx('vote');
+            vibrateFX(15);
             notifyAction();
           } catch (err) {
             D.showToast(err.message, 'error');
@@ -821,21 +1325,52 @@ window.DilemmePlayer = (() => {
               : `Valider (${v} A · ${total - v} B)`;
           }
         };
+        const endDrag = () => {
+          isDraggingSlider = false;
+        };
+        slider.addEventListener('pointerdown', () => {
+          isDraggingSlider = true;
+          unlockFX();
+        });
+        slider.addEventListener('touchstart', () => {
+          isDraggingSlider = true;
+          unlockFX();
+        }, { passive: true });
+        slider.addEventListener('pointerup', endDrag);
+        slider.addEventListener('pointercancel', endDrag);
+        slider.addEventListener('touchend', endDrag);
+        slider.addEventListener('change', endDrag);
         slider.addEventListener('input', () => updateMirror(slider.value));
+
         const minus = container.querySelector('#pred-minus');
         const plus = container.querySelector('#pred-plus');
-        if (minus) minus.addEventListener('click', () => updateMirror((draft.predA ?? 0) - 1));
-        if (plus) plus.addEventListener('click', () => updateMirror((draft.predA ?? 0) + 1));
+        if (minus) {
+          minus.addEventListener('click', () => {
+            unlockFX();
+            vibrateFX(8);
+            updateMirror((draft.predA ?? 0) - 1);
+          });
+        }
+        if (plus) {
+          plus.addEventListener('click', () => {
+            unlockFX();
+            vibrateFX(8);
+            updateMirror((draft.predA ?? 0) + 1);
+          });
+        }
 
         const submit = container.querySelector('#pred-submit-btn');
         if (submit) {
           submit.addEventListener('click', async () => {
+            unlockFX();
             submit.disabled = true;
             try {
               await D.api('/api/action/predict', {
                 method: 'POST',
                 body: { countForA: draft.predA ?? 0 },
               });
+              playSfx('vote');
+              vibrateFX(18);
               D.showToast('Prédiction enregistrée !', 'ok');
               notifyAction();
             } catch (err) {
@@ -848,13 +1383,16 @@ window.DilemmePlayer = (() => {
 
       container.querySelectorAll('[data-action="target-pick"]').forEach((btn) => {
         btn.addEventListener('click', async () => {
+          unlockFX();
           draft.targetChoice = btn.getAttribute('data-choice');
+          vibrateFX(12);
           render(state);
           try {
             await D.api('/api/action/vote', {
               method: 'POST',
               body: { choice: draft.targetChoice, lock: false },
             });
+            playSfx('vote');
             notifyAction();
           } catch (err) {
             D.showToast(err.message, 'error');
@@ -866,12 +1404,15 @@ window.DilemmePlayer = (() => {
       if (lockBtn) {
         lockBtn.addEventListener('click', async () => {
           if (!draft.targetChoice) return;
+          unlockFX();
           lockBtn.disabled = true;
           try {
             await D.api('/api/action/vote', {
               method: 'POST',
               body: { choice: draft.targetChoice, lock: true },
             });
+            playSfx('vote');
+            vibrateFX([18, 25, 25]);
             D.showToast('Choix verrouillé ! Place à l’interrogatoire.', 'ok');
             notifyAction();
           } catch (err) {
@@ -881,9 +1422,20 @@ window.DilemmePlayer = (() => {
         });
       }
 
+      const secretToggleBtn = container.querySelector('#toggle-secret-choice-btn');
+      if (secretToggleBtn) {
+        secretToggleBtn.addEventListener('click', () => {
+          draft.revealMySecret = !draft.revealMySecret;
+          vibrateFX(10);
+          render(state);
+        });
+      }
+
       container.querySelectorAll('[data-action="guess-pick"]').forEach((btn) => {
         btn.addEventListener('click', () => {
+          unlockFX();
           draft.guessChoice = btn.getAttribute('data-choice');
+          vibrateFX(10);
           render(state);
         });
       });
@@ -891,7 +1443,9 @@ window.DilemmePlayer = (() => {
       const bancoBtn = container.querySelector('#banco-toggle-btn');
       if (bancoBtn) {
         bancoBtn.addEventListener('click', () => {
+          unlockFX();
           draft.guessBanco = !draft.guessBanco;
+          vibrateFX(draft.guessBanco ? [15, 20, 15] : 10);
           render(state);
         });
       }
@@ -900,12 +1454,15 @@ window.DilemmePlayer = (() => {
       if (guessSubmit) {
         guessSubmit.addEventListener('click', async () => {
           if (!draft.guessChoice) return;
+          unlockFX();
           guessSubmit.disabled = true;
           try {
             await D.api('/api/action/guess-target', {
               method: 'POST',
               body: { choice: draft.guessChoice, banco: draft.guessBanco },
             });
+            playSfx('vote');
+            vibrateFX(18);
             D.showToast('Pari enregistré !', 'ok');
             notifyAction();
           } catch (err) {
@@ -917,7 +1474,9 @@ window.DilemmePlayer = (() => {
 
       container.querySelectorAll('[data-action="accuse-pick"]').forEach((btn) => {
         btn.addEventListener('click', () => {
+          unlockFX();
           draft.accusedId = btn.getAttribute('data-player-id');
+          vibrateFX(10);
           render(state);
         });
       });
@@ -926,12 +1485,15 @@ window.DilemmePlayer = (() => {
       if (accuseSubmit) {
         accuseSubmit.addEventListener('click', async () => {
           if (!draft.accusedId) return;
+          unlockFX();
           accuseSubmit.disabled = true;
           try {
             await D.api('/api/action/accuse', {
               method: 'POST',
               body: { accusedPlayerId: draft.accusedId },
             });
+            playSfx('vote');
+            vibrateFX(18);
             D.showToast('Soupçon enregistré !', 'ok');
             notifyAction();
           } catch (err) {
@@ -940,10 +1502,12 @@ window.DilemmePlayer = (() => {
           }
         });
       }
+
       const writeForm = container.querySelector('#write-dilemma-form');
       if (writeForm) {
         writeForm.addEventListener('submit', async (e) => {
           e.preventDefault();
+          unlockFX();
           const btn = container.querySelector('#write-submit-btn');
           const prompt = container.querySelector('#write-prompt').value.trim();
           const optionA = container.querySelector('#write-opt-a').value.trim();
@@ -955,6 +1519,8 @@ window.DilemmePlayer = (() => {
               method: 'POST',
               body: { prompt, optionA, optionB },
             });
+            playSfx('vote');
+            vibrateFX([15, 20, 15]);
             D.showToast('Dilemme secret envoyé !', 'ok');
             notifyAction();
           } catch (err) {
@@ -965,13 +1531,36 @@ window.DilemmePlayer = (() => {
       }
     }
 
+    function computeScreenKey(state) {
+      if (!state || !state.me) return 'join';
+      if (state.status === 'lobby') return 'lobby';
+      if (state.status === 'finished') return 'finished';
+      if (state.phase === 'write_dilemmas') return `write_dilemmas:${state.me.isAuthor ? 'author' : 'wait'}`;
+      if (state.round) {
+        return `round:${state.round.roundNumber}:${state.round.mode}:${state.round.phase}:${state.me.isTarget ? 't' : ''}:${state.me.advocateSide || ''}`;
+      }
+      return 'other';
+    }
+
     function render(state) {
       if (!state) {
-        container.innerHTML = '<div class="card"><p class="card-subtitle" style="margin:0;text-align:center;">Connexion au serveur…</p></div>';
+        container.innerHTML =
+          '<div class="card"><p class="card-subtitle" style="margin:0;text-align:center;">Connexion au serveur…</p></div>';
         return;
       }
 
       syncDraft(state);
+      handlePhaseTransitions(state);
+
+      // Preserve focus when joining and typing pseudo while other players connect.
+      if (!state.me && container.querySelector('#player-join-form')) {
+        const joinInput = container.querySelector('#player-name-input');
+        const joinSlot = container.querySelector('#join-existing-slot');
+        if (joinInput && (document.activeElement === joinInput || joinInput.value.trim() !== D.getSavedName())) {
+          if (joinSlot) joinSlot.innerHTML = renderJoinPlayersList(state);
+          return;
+        }
+      }
 
       // Preserve focus when an author is actively typing their dilemma during write_dilemmas.
       if (
@@ -983,24 +1572,49 @@ window.DilemmePlayer = (() => {
         container.querySelector('#write-dilemma-form').contains(document.activeElement)
       ) {
         const show = state.show || {};
-        const countBadge = container.querySelector('.round-header .badge-neutral');
-        if (countBadge) {
-          countBadge.textContent = `${show.submittedCount || 0} / ${(show.authors || []).length} écrits`;
-        }
+        const total = (show.authors || []).length;
+        const submitted = show.submittedCount || 0;
+        const pct = total > 0 ? Math.min(100, Math.round((submitted / total) * 100)) : 0;
+        const countBadge = container.querySelector('[data-write-count="1"]');
+        const fill = container.querySelector('[data-write-fill="1"]');
+        if (countBadge) countBadge.textContent = `${submitted} / ${total} écrits`;
+        if (fill) fill.style.width = `${pct}%`;
         return;
       }
 
+      // Preserve active range slider drag in Classic predict phase.
+      if (
+        isDraggingSlider &&
+        state.round &&
+        state.round.phase === 'predict' &&
+        container.querySelector('#pred-slider')
+      ) {
+        const countEl = container.querySelector('[data-progress-count="1"]');
+        const fillEl = container.querySelector('[data-progress-fill="1"]');
+        const pct =
+          state.round.expectedCount > 0
+            ? Math.min(100, Math.round((state.round.actedCount / state.round.expectedCount) * 100))
+            : 0;
+        if (countEl) countEl.textContent = `${state.round.actedCount} / ${state.round.expectedCount}`;
+        if (fillEl) fillEl.style.width = `${pct}%`;
+        return;
+      }
+
+      const nextScreenKey = computeScreenKey(state);
+      const shouldAnimate = Boolean(lastScreenKey && nextScreenKey !== lastScreenKey);
+      lastScreenKey = nextScreenKey;
+
+      let html = '';
       if (!state.me) {
-        container.innerHTML = renderJoinCard(state);
+        html = renderJoinCard(state);
       } else if (state.status === 'lobby') {
-        container.innerHTML = renderLobby(state);
+        html = renderLobby(state);
       } else if (state.status === 'finished') {
-        container.innerHTML = renderFinished(state);
+        html = renderFinished(state);
       } else if (state.phase === 'write_dilemmas') {
-        container.innerHTML = renderWriteDilemmas(state);
+        html = renderWriteDilemmas(state);
       } else if (state.round) {
         const { mode, phase } = state.round;
-        let html = '';
         if (phase === 'reveal') html = renderReveal(state);
         else if (mode === 'classic' && phase === 'vote') html = renderClassicVote(state);
         else if (mode === 'classic' && phase === 'predict') html = renderClassicPredict(state);
@@ -1022,9 +1636,13 @@ window.DilemmePlayer = (() => {
         ) {
           html = html.replace('<div class="card">', `<div class="card">${D.renderStageBar(state.show)}`);
         }
-        container.innerHTML = html;
       }
 
+      if (shouldAnimate && html.includes('<div class="card">')) {
+        html = html.replace('<div class="card">', '<div class="card phase-enter">');
+      }
+
+      container.innerHTML = html;
       bindEvents(state);
     }
 

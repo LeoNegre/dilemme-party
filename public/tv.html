@@ -7,23 +7,37 @@
   <meta name="description" content="Écran géant spectateur pour Dilemme Party." />
   <title>Dilemme Party — Écran TV</title>
   <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/fx.css" />
 </head>
-<body>
+<body class="tv-body">
   <main class="tv-shell">
-    <header class="topbar" style="margin-bottom:0;">
-      <div class="topbar-brand" style="font-size:1.15rem;">
+    <header class="topbar tv-topbar">
+      <div class="topbar-brand tv-brand">
         <span class="brand-mark" aria-hidden="true">D</span>
         <span>Dilemme Party</span>
+        <span class="badge badge-neutral tv-tag">TV</span>
       </div>
       <div id="tv-top-meta" class="topbar-meta">
-        <span id="conn-dot" class="conn-dot" title="Connecté"></span>
+        <span id="tv-stage-slot"></span>
+        <button id="tv-audio-hint" class="fx-audio-hint hidden" type="button">
+          🔇 Clique ici pour activer les jingles sur la TV
+        </button>
+        <span id="tv-sound-slot" class="sound-slot"></span>
+        <span id="conn-dot" class="conn-dot" title="Connecté" aria-label="Statut de connexion"></span>
       </div>
     </header>
 
-    <div id="tv-root" style="flex:1;display:flex;flex-direction:column;"></div>
+    <div id="tv-conn-banner" class="conn-banner hidden" role="status">
+      Reconnexion au serveur en cours…
+    </div>
+
+    <div id="tv-jingle-pulse" class="tv-jingle-pulse hidden" role="status" aria-live="polite"></div>
+
+    <div id="tv-root" class="tv-root"></div>
   </main>
 
   <script src="/common.js"></script>
+  <script src="/fx.js"></script>
   <script src="/tv.js"></script>
 </body>
 </html>
