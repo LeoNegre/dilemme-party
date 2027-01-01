@@ -25,6 +25,8 @@
   --mode-interrogation-bg: #ffe4e6;
   --mode-minority: #047857;
   --mode-minority-bg: #d1fae5;
+  --mode-debate: #0f766e;
+  --mode-debate-bg: #ccfbf1;
 
   --ok: #059669;
   --ok-bg: #ecfdf5;
@@ -270,6 +272,11 @@ a {
 .badge-minority {
   background: var(--mode-minority-bg);
   color: var(--mode-minority);
+}
+
+.badge-debate {
+  background: var(--mode-debate-bg);
+  color: var(--mode-debate);
 }
 
 .badge-ok {
@@ -1355,4 +1362,110 @@ details.panel-details[open] > summary::before {
 @keyframes pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.4; }
+}
+
+/* Debate mode & 4-round Show helpers */
+.callout-debate {
+  background: var(--mode-debate-bg);
+  border-color: #5eead4;
+  color: #134e4a;
+}
+
+.mode-pill.active-debate {
+  border-color: var(--mode-debate);
+  background: var(--mode-debate-bg);
+  color: var(--mode-debate);
+}
+
+.stage-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 13px;
+  background: var(--ink);
+  color: #fff;
+  border-radius: var(--radius-sm);
+  font-size: 0.82rem;
+  font-weight: 800;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.stage-bar-sub {
+  opacity: 0.78;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.dual-bar-block {
+  margin: 12px 0;
+}
+
+.dual-bar-tag {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+  margin-bottom: 3px;
+}
+
+.preselect-list {
+  max-height: 190px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.preselect-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.preselect-item input[type="checkbox"] {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.advocate-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  font-size: 0.86rem;
+  font-weight: 800;
+}
+
+.advocate-tag.a {
+  background: var(--opt-a);
+  color: #fff;
+}
+
+.advocate-tag.b {
+  background: var(--opt-b);
+  color: #fff;
+}
+
+.show-summary-pill {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 9px 11px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  margin-bottom: 10px;
+  text-align: center;
 }

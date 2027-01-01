@@ -136,6 +136,9 @@
           <button type="button" class="mode-pill ${override === 'minority' ? 'active-minority' : ''}" data-host-next-mode="minority">
             Minorité
           </button>
+          <button type="button" class="mode-pill ${override === 'debate' ? 'active-debate' : ''}" data-host-next-mode="debate">
+            Duel
+          </button>
         </div>
       </div>
     `;
@@ -143,22 +146,36 @@
 
   function renderActionCard(state) {
     const round = state.round;
+    const sh = state.show;
     if (state.status === 'lobby') {
       const canStart = state.players.length >= 1;
+      const pv = state.showPreview || { warmupCount: 3, authorCount: 5, targetCount: 3, debateCount: 2 };
       const upcoming = D.getModeMeta(state.upcomingMode);
       actionCard.innerHTML = `
         <div class="round-header" style="margin-bottom:8px;">
           <span class="badge badge-neutral">Lobby</span>
-          <span class="badge ${upcoming.badgeClass}">1re manche : ${D.esc(upcoming.label)}</span>
+          <span class="badge badge-ok tabular">${state.players.length} joueur${state.players.length > 1 ? 's' : ''}</span>
         </div>
         <h2 class="card-title">Prêt à démarrer ?</h2>
         <p class="card-subtitle" style="margin-bottom:10px;">
-          ${state.players.length} joueur${state.players.length > 1 ? 's' : ''} inscrit${state.players.length > 1 ? 's' : ''} · ${state.dilemmaCount} dilemmes en cache.
+          ${state.dilemmaCount} dilemmes prêts hors-ligne.
         </p>
-        ${renderModeSelector(state, 'Mode de la première manche')}
-        <button id="host-start-btn" class="btn btn-accent btn-block" ${canStart ? '' : 'disabled'}>
-          Lancer la partie (${state.totalRounds} manche${state.totalRounds > 1 ? 's' : ''})
+
+        <div class="show-summary-pill tabular">
+          Pour ${state.players.length || '…'} joueur${state.players.length > 1 ? 's' : ''} :
+          ${pv.warmupCount} échauffement → ${pv.authorCount} auteurs → ${pv.targetCount} cibles → ${pv.debateCount} duel${pv.debateCount > 1 ? 's' : ''}
+        </div>
+        <button id="host-start-show-btn" class="btn btn-accent btn-block" ${canStart ? '' : 'disabled'}>
+          Lancer la Soirée en 4 Manches
         </button>
+
+        <details class="panel-details">
+          <summary>Mode libre (Mix / choix manuel : ${D.esc(upcoming.label)})</summary>
+          ${renderModeSelector(state, 'Mode de la première manche')}
+          <button id="host-start-btn" class="btn btn-secondary btn-block btn-sm" ${canStart ? '' : 'disabled'}>
+            Lancer en mode libre (${state.settings.totalRounds} manche${state.settings.totalRounds > 1 ? 's' : ''})
+          </button>
+        </details>
       `;
     } else if (state.status === 'finished') {
       actionCard.innerHTML = `
@@ -171,6 +188,32 @@
           <button id="host-restart-btn" class="btn btn-accent" style="flex:1;">Rejouer avec les mêmes joueurs</button>
         </div>
       `;
+    } else if (state.phase === 'write_dilemmas' && sh) {
+      const pct = sh.stageTotal > 0 ? Math.min(100, Math.round((sh.submittedCount / sh.stageTotal) * 100)) : 0;
+      actionCard.innerHTML = `
+        ${D.renderStageBar(sh)}
+        <div class="round-header" style="margin-bottom:8px;">
+          <span class="badge badge-classic">Écriture des dilemmes</span>
+          <span class="badge badge-neutral tabular">${sh.submittedCount} / ${sh.stageTotal}</span>
+        </div>
+        <p style="font-weight:700;margin:0 0 8px;font-size:0.93rem;">
+          Auteurs tirés : ${(sh.authors || []).map((a) => `${a.submitted ? '✓ ' : ''}${D.esc(a.name)}`).join(', ')}
+        </p>
+        <div class="progress-track" style="margin-bottom:12px;">
+          <div class="progress-fill" style="width:${pct}%"></div>
+        </div>
+        <div class="options-stack" style="gap:8px;">
+          <button id="host-force-btn" class="btn btn-primary btn-block" ${sh.submittedCount > 0 ? '' : 'disabled'}>
+            Démarrer avec les dilemmes reçus (${sh.submittedCount})
+          </button>
+          <button id="host-reroll-authors-btn" class="btn btn-secondary btn-block btn-sm">
+            Relancer le tirage des auteurs
+          </button>
+          <button id="host-finish-btn" class="btn btn-ghost btn-block btn-sm">
+            Terminer et afficher le podium
+          </button>
+        </div>
+      `;
     } else if (round) {
       const meta = D.getModeMeta(round.mode);
       const phaseNames = {
@@ -179,12 +222,23 @@
         target_vote: 'Choix de la Cible',
         guess_target: 'Paris sur la Cible',
         hunt_minority: 'Enquête Minorité',
+        debate_vote1: '1er vote (avant débat)',
+        debate_vote2: 'Plaidoyers & Vote final',
         reveal: 'Révélation',
       };
-      const isLast = state.roundIndex >= state.totalRounds;
+      const isShow = Boolean(sh && sh.active);
+      const isLast = isShow
+        ? Boolean(sh.nextActionLabel === 'Afficher le podium final')
+        : state.roundIndex >= state.totalRounds;
       const upcoming = D.getModeMeta(state.upcomingMode);
+      const nextBtnText = isShow && sh.nextActionLabel
+        ? sh.nextActionLabel
+        : isLast
+          ? 'Afficher le podium final'
+          : 'Dilemme suivant →';
 
       actionCard.innerHTML = `
+        ${D.renderStageBar(sh)}
         <div class="round-header" style="margin-bottom:8px;">
           <span class="badge ${meta.badgeClass}">${D.esc(meta.label)} · ${D.esc(phaseNames[round.phase] || round.phase)}</span>
           <span class="badge badge-neutral tabular">Manche ${round.roundNumber} / ${state.totalRounds}</span>
@@ -212,17 +266,22 @@
                 Changer de cible (actuelle : ${D.esc(round.targetName || '—')})
               </button>
             ` : ''}
+            ${round.mode === 'debate' && round.phase === 'debate_vote1' ? `
+              <button id="host-reroll-adv-btn" class="btn btn-secondary btn-block btn-sm">
+                Changer les 2 avocats (${D.esc(round.advocateAName || '—')} vs ${D.esc(round.advocateBName || '—')})
+              </button>
+            ` : ''}
             <button id="host-finish-btn" class="btn btn-ghost btn-block btn-sm">
               Terminer et afficher le podium
             </button>
           </div>
         ` : `
-          ${renderModeSelector(state, isLast ? 'Mode si vous prolongez d’une manche' : `Prochain mode (défaut : ${upcoming.label})`)}
+          ${!isShow ? renderModeSelector(state, isLast ? 'Mode si vous prolongez d’une manche' : `Prochain mode (défaut : ${upcoming.label})`) : ''}
           <div class="options-stack" style="gap:8px;">
             <button id="host-next-btn" class="btn btn-accent btn-block">
-              ${isLast ? 'Afficher le podium final' : 'Dilemme suivant →'}
+              ${D.esc(nextBtnText)}
             </button>
-            ${isLast ? `
+            ${isLast && !isShow ? `
               <button id="host-bonus-round-btn" class="btn btn-secondary btn-block btn-sm">
                 +1 manche bonus
               </button>
@@ -246,6 +305,19 @@
         }
       });
     });
+
+    const startShowBtn = actionCard.querySelector('#host-start-show-btn');
+    if (startShowBtn) {
+      startShowBtn.addEventListener('click', async () => {
+        startShowBtn.disabled = true;
+        try {
+          await hostApi('/api/host/start-show', {});
+        } catch (err) {
+          D.showToast(err.message, 'error');
+          startShowBtn.disabled = false;
+        }
+      });
+    }
 
     const startBtn = actionCard.querySelector('#host-start-btn');
     if (startBtn) {
@@ -273,12 +345,37 @@
       });
     }
 
+    const rerollAuthorsBtn = actionCard.querySelector('#host-reroll-authors-btn');
+    if (rerollAuthorsBtn) {
+      rerollAuthorsBtn.addEventListener('click', async () => {
+        if (!confirm('Tirer au sort de nouveaux auteurs ? Les dilemmes déjà envoyés seront réinitialisés.')) return;
+        try {
+          await hostApi('/api/host/reroll-authors', {});
+          D.showToast('Nouveaux auteurs tirés au sort !', 'ok');
+        } catch (err) {
+          D.showToast(err.message, 'error');
+        }
+      });
+    }
+
     const rerollBtn = actionCard.querySelector('#host-reroll-btn');
     if (rerollBtn) {
       rerollBtn.addEventListener('click', async () => {
         try {
           await hostApi('/api/host/reroll-target', {});
           D.showToast('Nouvelle cible tirée au sort !', 'ok');
+        } catch (err) {
+          D.showToast(err.message, 'error');
+        }
+      });
+    }
+
+    const rerollAdvBtn = actionCard.querySelector('#host-reroll-adv-btn');
+    if (rerollAdvBtn) {
+      rerollAdvBtn.addEventListener('click', async () => {
+        try {
+          await hostApi('/api/host/reroll-advocates', {});
+          D.showToast('Nouveaux avocats tirés au sort !', 'ok');
         } catch (err) {
           D.showToast(err.message, 'error');
         }
@@ -356,18 +453,36 @@
     const actedSet = new Set(state.round ? state.round.actedPlayerIds || [] : []);
     const targetId = state.round ? state.round.targetId : null;
     const sorted = state.players.slice().sort((a, b) => b.score - a.score);
+    const authorSet = new Set(
+      state.show && state.phase === 'write_dilemmas'
+        ? (state.show.authors || []).map((a) => a.id)
+        : []
+    );
+    const submittedAuthorSet = new Set(
+      state.show && state.phase === 'write_dilemmas'
+        ? (state.show.authors || []).filter((a) => a.submitted).map((a) => a.id)
+        : []
+    );
+    const advAId = state.round && state.round.mode === 'debate' ? state.round.advocateAId : null;
+    const advBId = state.round && state.round.mode === 'debate' ? state.round.advocateBId : null;
 
     rosterEl.innerHTML = `
       <div class="list-stack">
         ${sorted.map((p) => {
           const isTarget = state.round && state.round.mode === 'interrogation' && p.id === targetId;
-          const acted = actedSet.has(p.id);
+          const isAuthor = authorSet.has(p.id);
+          const isAdvA = p.id === advAId;
+          const isAdvB = p.id === advBId;
+          const acted = state.phase === 'write_dilemmas' ? submittedAuthorSet.has(p.id) : actedSet.has(p.id);
           return `
             <div class="list-row">
               <div class="list-row-left">
                 <span class="chip-dot ${p.connected ? '' : 'offline'}" title="${p.connected ? 'Connecté' : 'Hors ligne'}"></span>
                 <span class="list-row-name">${D.esc(p.name)}</span>
+                ${isAuthor ? '<span class="badge badge-classic">Auteur</span>' : ''}
                 ${isTarget ? '<span class="badge badge-interrogation">Cible</span>' : ''}
+                ${isAdvA ? '<span class="badge badge-a">Avocat A</span>' : ''}
+                ${isAdvB ? '<span class="badge badge-b">Avocat B</span>' : ''}
                 ${state.status === 'playing' && state.phase !== 'reveal' && acted ? '<span class="badge badge-ok">✓</span>' : ''}
               </div>
               <div class="inline-row" style="gap:6px;">
@@ -392,6 +507,62 @@
         }
       });
     });
+  }
+
+  let preselectHydratedKey = '';
+  let draftWarmupIds = new Set();
+  let draftDebateIds = new Set();
+
+  function renderPreselectLists(state) {
+    const m1List = document.getElementById('preselect-m1-list');
+    const m4List = document.getElementById('preselect-m4-list');
+    const m1Count = document.getElementById('preselect-m1-count');
+    const m4Count = document.getElementById('preselect-m4-count');
+    if (!m1List || !m4List || !state.host || !Array.isArray(state.host.dilemmas)) return;
+
+    const dilemmas = state.host.dilemmas;
+    const key = `${dilemmas.length}:${dilemmas.map((d) => d.id).join(',')}`;
+    if (preselectHydratedKey !== key) {
+      draftWarmupIds = new Set((state.settings.showWarmupDilemmaIds || []).map(Number));
+      draftDebateIds = new Set((state.settings.showDebateDilemmaIds || []).map(Number));
+      preselectHydratedKey = key;
+
+      const buildItems = (targetSet, groupName) =>
+        dilemmas
+          .slice(0, 100)
+          .map(
+            (d, i) => `
+              <label class="preselect-item">
+                <input type="checkbox" data-preselect-group="${groupName}" value="${d.id}" ${targetSet.has(d.id) ? 'checked' : ''} />
+                <span><strong>#${i + 1}</strong> ${D.esc(d.prompt)} — <span style="color:var(--opt-a-dark);">${D.esc(d.optionA)}</span> / <span style="color:var(--opt-b-dark);">${D.esc(d.optionB)}</span></span>
+              </label>
+            `
+          )
+          .join('');
+
+      m1List.innerHTML = buildItems(draftWarmupIds, 'm1');
+      m4List.innerHTML = buildItems(draftDebateIds, 'm4');
+
+      m1List.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+        cb.addEventListener('change', () => {
+          const id = Number(cb.value);
+          if (cb.checked) draftWarmupIds.add(id);
+          else draftWarmupIds.delete(id);
+          if (m1Count) m1Count.textContent = String(draftWarmupIds.size);
+        });
+      });
+      m4List.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+        cb.addEventListener('change', () => {
+          const id = Number(cb.value);
+          if (cb.checked) draftDebateIds.add(id);
+          else draftDebateIds.delete(id);
+          if (m4Count) m4Count.textContent = String(draftDebateIds.size);
+        });
+      });
+    }
+
+    if (m1Count) m1Count.textContent = String(draftWarmupIds.size);
+    if (m4Count) m4Count.textContent = String(draftDebateIds.size);
   }
 
   function renderDilemmasMeta(state) {
@@ -421,11 +592,17 @@
           </div>
         `).join('');
     }
+    renderPreselectLists(state);
   }
 
   function hydrateSettings(state) {
     if (settingsHydrated || !state.settings) return;
     const s = state.settings;
+    document.getElementById('set-show-autoscale').checked = s.showAutoScale !== false;
+    document.getElementById('set-show-m1').value = s.showWarmupCount ?? 3;
+    document.getElementById('set-show-m2').value = s.showAuthorCount ?? 5;
+    document.getElementById('set-show-m3').value = s.showTargetCount ?? 3;
+    document.getElementById('set-show-m4').value = s.showDebateCount ?? 2;
     document.getElementById('set-total-rounds').value = s.totalRounds;
     document.getElementById('set-mode-plan').value = s.modePlan;
     document.getElementById('set-shuffle').checked = Boolean(s.shuffle);
@@ -439,6 +616,9 @@
     document.getElementById('set-m-hit').value = s.minorityHunterCorrect;
     document.getElementById('set-m-b0').value = s.minorityBluffZero;
     document.getElementById('set-m-b1').value = s.minorityBluffOne;
+    document.getElementById('set-d-flip').value = s.debatePerFlip ?? 2;
+    document.getElementById('set-d-win').value = s.debateWinBonus ?? 3;
+    document.getElementById('set-d-max').value = s.debateMaxPoints ?? 8;
     settingsHydrated = true;
   }
 
@@ -514,6 +694,7 @@
     sheetSyncBtn.textContent = '…';
     try {
       const res = await hostApi('/api/host/dilemmas/sync-sheet', { url });
+      preselectHydratedKey = '';
       D.showToast(`${res.count} dilemmes synchronisés et mis en cache !`, 'ok');
     } catch (err) {
       D.showToast(err.message, 'error');
@@ -530,6 +711,7 @@
     try {
       const text = await file.text();
       const res = await hostApi('/api/host/dilemmas/import-csv', { csv: text });
+      preselectHydratedKey = '';
       D.showToast(`${res.count} dilemmes importés depuis le CSV !`, 'ok');
     } catch (err) {
       D.showToast(err.message, 'error');
@@ -542,6 +724,7 @@
     if (!confirm('Remplacer la liste actuelle par les 20 dilemmes par défaut ?')) return;
     try {
       const res = await hostApi('/api/host/dilemmas/restore', {});
+      preselectHydratedKey = '';
       D.showToast(`${res.count} dilemmes par défaut restaurés.`, 'ok');
     } catch (err) {
       D.showToast(err.message, 'error');
@@ -558,15 +741,36 @@
       document.getElementById('add-prompt').value = '';
       document.getElementById('add-opt-a').value = '';
       document.getElementById('add-opt-b').value = '';
+      preselectHydratedKey = '';
       D.showToast('Dilemme ajouté !', 'ok');
     } catch (err) {
       D.showToast(err.message, 'error');
     }
   });
 
+  const savePreselectBtn = document.getElementById('save-preselect-btn');
+  if (savePreselectBtn) {
+    savePreselectBtn.addEventListener('click', async () => {
+      try {
+        await hostApi('/api/host/settings', {
+          showWarmupDilemmaIds: [...draftWarmupIds],
+          showDebateDilemmaIds: [...draftDebateIds],
+        });
+        D.showToast('Pré-sélection Manche 1 & Manche 4 enregistrée !', 'ok');
+      } catch (err) {
+        D.showToast(err.message, 'error');
+      }
+    });
+  }
+
   settingsForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const patch = {
+      showAutoScale: document.getElementById('set-show-autoscale').checked,
+      showWarmupCount: Number(document.getElementById('set-show-m1').value),
+      showAuthorCount: Number(document.getElementById('set-show-m2').value),
+      showTargetCount: Number(document.getElementById('set-show-m3').value),
+      showDebateCount: Number(document.getElementById('set-show-m4').value),
       totalRounds: Number(document.getElementById('set-total-rounds').value),
       modePlan: document.getElementById('set-mode-plan').value,
       shuffle: document.getElementById('set-shuffle').checked,
@@ -580,6 +784,9 @@
       minorityHunterCorrect: Number(document.getElementById('set-m-hit').value),
       minorityBluffZero: Number(document.getElementById('set-m-b0').value),
       minorityBluffOne: Number(document.getElementById('set-m-b1').value),
+      debatePerFlip: Number(document.getElementById('set-d-flip').value),
+      debateWinBonus: Number(document.getElementById('set-d-win').value),
+      debateMaxPoints: Number(document.getElementById('set-d-max').value),
     };
     try {
       await hostApi('/api/host/settings', patch);

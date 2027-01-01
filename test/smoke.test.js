@@ -8,7 +8,7 @@ const path = require('path');
 
 const qrcode = require('../lib/qrcode');
 const csv = require('../lib/csv');
-const { GameEngine } = require('../lib/game');
+const { GameEngine, computeShowCounts } = require('../lib/game');
 const { createAppServer } = require('../server');
 
 let passed = 0;
@@ -322,6 +322,229 @@ function httpRequest(port, reqPath, { method = 'GET', headers = {}, body = null 
       assert.strictEqual(g2.state.players.length, 2);
       assert.strictEqual(g2.state.phase, 'vote');
       assert.strictEqual(g2.getViewState({ playerToken: p1.token }).me.myVote, 'B');
+    } finally {
+      cleanupDir(dir);
+    }
+  });
+
+  await test('CSV: Google Forms Horodateur timestamp column ignored automatically', () => {
+    const gfCsv =
+      'Horodateur,Question,Option A,Option B\n' +
+      '01/01/2027 14:22:10,Tu préfères…,Été,Hiver\n' +
+      '2027-01-01 15:00:00,Au réveil…,Café,Thé\n';
+    const parsed = csv.parseDilemmasCsv(gfCsv);
+    assert.strictEqual(parsed.length, 2);
+    assert.strictEqual(parsed[0].prompt, 'Tu préfères…');
+    assert.strictEqual(parsed[0].optionA, 'Été');
+    assert.strictEqual(parsed[0].optionB, 'Hiver');
+    assert.strictEqual(parsed[1].optionA, 'Café');
+  });
+
+  await test('Show: Auto-scaling counts for 5–13 players', () => {
+    const expectations = {
+      5: { authorCount: 2, targetCount: 2, debateCount: 2 },
+      6: { authorCount: 2, targetCount: 2, debateCount: 2 },
+      7: { authorCount: 3, targetCount: 2, debateCount: 2 },
+      8: { authorCount: 2, targetCount: 2, debateCount: 2 },
+      9: { authorCount: 3, targetCount: 2, debateCount: 2 },
+      10: { authorCount: 3, targetCount: 3, debateCount: 2 },
+      11: { authorCount: 4, targetCount: 3, debateCount: 2 },
+      12: { authorCount: 5, targetCount: 3, debateCount: 2 },
+      13: { authorCount: 5, targetCount: 3, debateCount: 2 },
+    };
+    for (const [n, exp] of Object.entries(expectations)) {
+      const c = computeShowCounts(Number(n), { showAutoScale: true, showWarmupCount: 3 });
+      assert.strictEqual(c.warmupCount, 3);
+      assert.strictEqual(c.authorCount, exp.authorCount, `authorCount mismatch for N=${n}`);
+      assert.strictEqual(c.targetCount, exp.targetCount, `targetCount mismatch for N=${n}`);
+      assert.strictEqual(c.debateCount, exp.debateCount, `debateCount mismatch for N=${n}`);
+    }
+  });
+
+  await test('Show: Full 13-player 4-Manche Show (strictly disjoint roles, pre-selection, anti-cheat, eloquence award)', () => {
+    const dir = makeTempDataDir();
+    try {
+      const g = new GameEngine(dir);
+      const players = Array.from({ length: 13 }, (_, i) => g.joinPlayer(`J${i + 1}`));
+
+      g.updateSettings({
+        showAutoScale: true,
+        showWarmupCount: 3,
+        showWarmupDilemmaIds: [1, 2, 3],
+        showDebateDilemmaIds: [19, 20],
+        shuffle: false,
+      });
+
+      g.startShow();
+      assert.strictEqual(g.state.show.stage, 1);
+
+      // M1: 3 warmup classic rounds using pre-selected IDs 1, 2, 3
+      const m1Ids = [];
+      for (let r = 0; r < 3; r++) {
+        m1Ids.push(g.state.currentRound.dilemma.id);
+        for (const p of players) g.submitVote(p.token, r % 2 === 0 ? 'A' : 'B');
+        assert.strictEqual(g.state.phase, 'predict');
+        for (const p of players) g.submitPrediction(p.token, 5);
+        assert.strictEqual(g.state.phase, 'reveal');
+        g.nextRound();
+      }
+      assert.deepStrictEqual(m1Ids, [1, 2, 3]);
+
+      // M2: write_dilemmas with 5 authors
+      assert.strictEqual(g.state.phase, 'write_dilemmas');
+      assert.strictEqual(g.state.show.authorIds.length, 5);
+      const authorIds = [...g.state.show.authorIds];
+      const authorSet = new Set(authorIds);
+      const nonAuthor = players.find((p) => !authorSet.has(p.id));
+      assert.throws(() => g.submitWrittenDilemma(nonAuthor.token, { prompt: 'Bad', optionA: 'X', optionB: 'Y' }));
+
+      // Submit all 5 author dilemmas -> auto-starts M2 playback
+      for (let i = 0; i < authorIds.length; i++) {
+        const a = g.getPlayerById(authorIds[i]);
+        g.submitWrittenDilemma(a.token, {
+          prompt: `Dilemme d'auteur ${i + 1}`,
+          optionA: `AuteurA${i}`,
+          optionB: `AuteurB${i}`,
+        });
+      }
+      assert.strictEqual(g.state.phase, 'vote');
+      assert.strictEqual(g.state.show.stage, 2);
+
+      // Play all 5 written dilemmas & check anti-cheat author hiding
+      for (let r = 0; r < 5; r++) {
+        const voteView = g.getViewState({ playerToken: players[0].token });
+        assert.strictEqual(voteView.round.dilemma.authorName, undefined);
+        assert.strictEqual(voteView.round.dilemma.authorId, undefined);
+        for (const p of players) g.submitVote(p.token, 'A');
+        for (const p of players) g.submitPrediction(p.token, 13);
+        const revView = g.getViewState({ playerToken: players[0].token });
+        assert(typeof revView.round.results.authorName === 'string' && revView.round.results.authorName.length > 0);
+        g.nextRound();
+      }
+
+      // M3: 3 targets strictly NOT in authorIds
+      assert.strictEqual(g.state.show.stage, 3);
+      assert.strictEqual(g.state.mode, 'interrogation');
+      const targetIds = [];
+      for (let r = 0; r < 3; r++) {
+        const tid = g.state.currentRound.targetId;
+        assert.strictEqual(authorSet.has(tid), false, 'Target must not be an M2 author');
+        targetIds.push(tid);
+        const target = g.getPlayerById(tid);
+        g.submitVote(target.token, 'A', true);
+        for (const p of players) {
+          if (p.id !== tid) g.submitGuess(p.token, 'A', false);
+        }
+        assert.strictEqual(g.state.phase, 'reveal');
+        g.nextRound();
+      }
+      const targetSet = new Set(targetIds);
+
+      // M4: 2 debate duels using pre-selected IDs 19, 20; 4 distinct advocates NOT in authors or targets
+      assert.strictEqual(g.state.show.stage, 4);
+      assert.strictEqual(g.state.mode, 'debate');
+      const debateDilemmaIds = [];
+      const advocateIds = new Set();
+
+      for (let d = 0; d < 2; d++) {
+        const round = g.state.currentRound;
+        debateDilemmaIds.push(round.dilemma.id);
+        assert.strictEqual(authorSet.has(round.advocateAId), false);
+        assert.strictEqual(authorSet.has(round.advocateBId), false);
+        assert.strictEqual(targetSet.has(round.advocateAId), false);
+        assert.strictEqual(targetSet.has(round.advocateBId), false);
+        assert.strictEqual(advocateIds.has(round.advocateAId), false);
+        assert.strictEqual(advocateIds.has(round.advocateBId), false);
+        advocateIds.add(round.advocateAId);
+        advocateIds.add(round.advocateBId);
+
+        const advA = g.getPlayerById(round.advocateAId);
+        const advB = g.getPlayerById(round.advocateBId);
+        const jury = players.filter((p) => p.id !== advA.id && p.id !== advB.id);
+        assert.strictEqual(jury.length, 11);
+
+        // Advocate cannot vote
+        assert.throws(() => g.submitVote(advA.token, 'A'));
+
+        // Vote1: 6 B, 5 A
+        jury.forEach((p, idx) => g.submitVote(p.token, idx < 6 ? 'B' : 'A'));
+        assert.strictEqual(g.state.phase, 'debate_vote2');
+        const midView = g.getViewState({ playerToken: jury[0].token });
+        assert.deepStrictEqual(midView.round.countsBefore, { A: 5, B: 6, total: 11 });
+
+        // Vote2: 2 B->A flips (advA wins: 2*2 + 3 = 7 pts), 1 A->B flip (advB gets 1*2 = 2 pts)
+        const prevA = advA.score;
+        const prevB = advB.score;
+        jury.forEach((p, idx) => {
+          if (idx === 0 || idx === 1) g.submitVote(p.token, 'A'); // flipped B->A
+          else if (idx === 6) g.submitVote(p.token, 'B'); // flipped A->B
+          else g.submitVote(p.token, idx < 6 ? 'B' : 'A');
+        });
+        assert.strictEqual(g.state.phase, 'reveal');
+        assert.strictEqual(g.getPlayerById(advA.id).score - prevA, 7);
+        assert.strictEqual(g.getPlayerById(advB.id).score - prevB, 2);
+        assert.strictEqual(g.state.currentRound.results.winnerSide, 'A');
+
+        g.nextRound();
+      }
+      assert.deepStrictEqual(debateDilemmaIds, [19, 20]);
+      assert.strictEqual(g.state.status, 'finished');
+      const fin = g.getViewState({ playerToken: players[0].token });
+      assert(fin.awards.some((a) => a.id === 'eloquence'), 'Expected Maître de l’éloquence award');
+    } finally {
+      cleanupDir(dir);
+    }
+  });
+
+  await test('Show: Full 5-player 4-Manche Show completes cleanly with 3 Jury voters per duel', () => {
+    const dir = makeTempDataDir();
+    try {
+      const g = new GameEngine(dir);
+      const players = Array.from({ length: 5 }, (_, i) => g.joinPlayer(`P${i + 1}`));
+      g.updateSettings({ showAutoScale: true, showWarmupCount: 1 });
+      g.startShow();
+
+      // M1 (1 warmup)
+      for (const p of players) g.submitVote(p.token, 'A');
+      for (const p of players) g.submitPrediction(p.token, 5);
+      g.nextRound();
+
+      // M2 (2 authors)
+      assert.strictEqual(g.state.phase, 'write_dilemmas');
+      assert.strictEqual(g.state.show.authorIds.length, 2);
+      for (const aid of [...g.state.show.authorIds]) {
+        const a = g.getPlayerById(aid);
+        g.submitWrittenDilemma(a.token, { prompt: 'Q?', optionA: 'X', optionB: 'Y' });
+      }
+      for (let r = 0; r < 2; r++) {
+        for (const p of players) g.submitVote(p.token, 'B');
+        for (const p of players) g.submitPrediction(p.token, 0);
+        g.nextRound();
+      }
+
+      // M3 (2 targets)
+      assert.strictEqual(g.state.show.stage, 3);
+      for (let r = 0; r < 2; r++) {
+        const tid = g.state.currentRound.targetId;
+        g.submitVote(g.getPlayerById(tid).token, 'B', true);
+        for (const p of players) {
+          if (p.id !== tid) g.submitGuess(p.token, 'B', true);
+        }
+        g.nextRound();
+      }
+
+      // M4 (2 duels, each with 3 jury voters)
+      assert.strictEqual(g.state.show.stage, 4);
+      for (let d = 0; d < 2; d++) {
+        const round = g.state.currentRound;
+        const jury = players.filter((p) => p.id !== round.advocateAId && p.id !== round.advocateBId);
+        assert.strictEqual(jury.length, 3);
+        jury.forEach((p) => g.submitVote(p.token, 'A'));
+        jury.forEach((p) => g.submitVote(p.token, 'B'));
+        assert.strictEqual(g.state.phase, 'reveal');
+        g.nextRound();
+      }
+      assert.strictEqual(g.state.status, 'finished');
     } finally {
       cleanupDir(dir);
     }

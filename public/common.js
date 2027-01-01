@@ -30,6 +30,14 @@ window.Dilemme = (() => {
       calloutClass: 'callout-minority',
       desc: 'Les minoritaires bluffent. Démasquez qui s’est écarté du groupe !',
     },
+    debate: {
+      key: 'debate',
+      label: 'Duel d’Influence',
+      short: 'Duel',
+      badgeClass: 'badge-debate',
+      calloutClass: 'callout-debate',
+      desc: '2 avocats défendent A et B pour faire changer d’avis le jury !',
+    },
   };
 
   function esc(str) {
@@ -404,6 +412,35 @@ window.Dilemme = (() => {
     `;
   }
 
+  function renderStageBar(show) {
+    if (!show || !show.active) return '';
+    const sub =
+      show.stageSubIndex > 0 && show.stageTotal > 0
+        ? `${show.stageSubIndex} / ${show.stageTotal}`
+        : show.stage === 2
+          ? `${show.submittedCount || 0} / ${show.stageTotal || 0} écrits`
+          : '';
+    return `
+      <div class="stage-bar">
+        <span>Manche ${esc(show.stage)} / 4 · ${esc(show.stageTitle)}</span>
+        ${sub ? `<span class="stage-bar-sub">${esc(sub)}</span>` : ''}
+      </div>
+    `;
+  }
+
+  function renderDualSplitBars(countsBefore, countsAfter, dilemma, extraTrackClass = '') {
+    return `
+      <div class="dual-bar-block">
+        <span class="dual-bar-tag">Avant les plaidoyers</span>
+        ${renderSplitBar(countsBefore, null, extraTrackClass)}
+      </div>
+      <div class="dual-bar-block">
+        <span class="dual-bar-tag">Après les plaidoyers</span>
+        ${renderSplitBar(countsAfter, dilemma, extraTrackClass)}
+      </div>
+    `;
+  }
+
   function renderBreakdown(round, myId = null) {
     if (!round || !round.results || !Array.isArray(round.results.breakdown)) return '';
     const rows = round.results.breakdown;
@@ -422,6 +459,8 @@ window.Dilemme = (() => {
             sub = `Pari : ${item.choice}${item.banco ? ' (Banco)' : ''} — ${item.label}`;
           } else if (round.mode === 'minority' && item.role === 'minority') {
             sub = `Minorité — ${item.label}`;
+          } else if (round.mode === 'debate' && item.isAdvocate) {
+            sub = `Avocat du camp ${item.side} — ${item.label}`;
           }
           return `
             <div class="list-row ${isMe ? 'is-me' : ''}">
@@ -430,6 +469,7 @@ window.Dilemme = (() => {
                   ${esc(item.name)}${isMe ? ' (toi)' : ''}
                   ${round.mode === 'interrogation' && item.isTarget ? ' <span class="badge badge-interrogation">Cible</span>' : ''}
                   ${round.mode === 'minority' && item.role === 'minority' ? ' <span class="badge badge-minority">Minorité</span>' : ''}
+                  ${round.mode === 'debate' && item.isAdvocate ? ` <span class="badge ${item.side === 'A' ? 'badge-a' : 'badge-b'}">Camp ${esc(item.side)}</span>` : ''}
                 </span>
                 <span class="list-row-sub">${esc(sub)}</span>
               </div>
@@ -455,7 +495,9 @@ window.Dilemme = (() => {
     showToast,
     api,
     connectStream,
+    renderStageBar,
     renderSplitBar,
+    renderDualSplitBars,
     renderVotersByOption,
     renderLeaderboard,
     renderPodium,

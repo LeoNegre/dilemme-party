@@ -342,6 +342,19 @@ function createAppServer(options = {}) {
         return;
       }
 
+      if (method === 'POST' && pathname === '/api/action/write-dilemma') {
+        const body = await readJsonBody(req);
+        const token = extractToken(req, url, body);
+        game.submitWrittenDilemma(token, {
+          prompt: body.prompt,
+          optionA: body.optionA,
+          optionB: body.optionB,
+        });
+        broadcast();
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
       // Host authentication check
       if (method === 'POST' && pathname === '/api/host/verify') {
         const body = await readJsonBody(req);
@@ -369,6 +382,27 @@ function createAppServer(options = {}) {
           game.startGame(body.mode || null);
           broadcast();
           sendJson(res, 200, { ok: true });
+          return;
+        }
+
+        if (method === 'POST' && pathname === '/api/host/start-show') {
+          game.startShow();
+          broadcast();
+          sendJson(res, 200, { ok: true });
+          return;
+        }
+
+        if (method === 'POST' && pathname === '/api/host/reroll-authors') {
+          const authorIds = game.rerollAuthors();
+          broadcast();
+          sendJson(res, 200, { ok: true, authorIds });
+          return;
+        }
+
+        if (method === 'POST' && pathname === '/api/host/reroll-advocates') {
+          const advocateIds = game.rerollAdvocates();
+          broadcast();
+          sendJson(res, 200, { ok: true, advocateIds });
           return;
         }
 

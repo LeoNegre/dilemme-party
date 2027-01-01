@@ -2,11 +2,36 @@
 
 Application de jeu de dilemmes multijoueur **zéro dépendance** (aucun `npm install`, aucune connexion Internet requise le jour J). Fonctionne à l’identique sur **Pixel 11 (Termux)** et sur **Mac**.
 
-## Les 3 modes de jeu (enchaînement « Mode Soirée / Mix » ou au choix avant chaque manche)
+## Mode Soirée en 4 Manches (auto-adapté de 5 à 13 joueurs)
+
+Appuyez sur **« Lancer la Soirée en 4 Manches »** dans `/host` : tout s’enchaîne automatiquement et le jeu ajuste le nombre de rôles selon le nombre de joueurs présents (5 à 13+), de sorte que chacun ait son moment sous les projecteurs :
+
+- **Manche 1 — Échauffement (3 dilemmes)** : mode *Le Panel*, dilemmes pré-sélectionnables dans `/host`.
+- **Manche 2 — Vos Dilemmes** : 2 à 5 joueurs tirés au sort écrivent secrètement leur propre dilemme directement sur leur téléphone, puis tout le groupe y joue en *Le Panel* (auteur révélé uniquement après le vote).
+- **Manche 3 — La Cible** : 2 à 3 joueurs choisis en priorité parmi ceux qui n’ont pas encore eu de rôle passent à l’interrogatoire Oui/Non (*mode L’Interrogatoire*).
+- **Manche 4 — Duels d’Influence** : 2 duels (dilemmes pré-sélectionnables dans `/host`). Le jury vote une 1re fois, puis 2 avocats (choisis en priorité parmi les joueurs sans rôle) défendent A et B à l’oral avant le vote final. On compare **Avant / Après** et chaque avocat marque des points par vote retourné (+ bonus victoire).
+
+| Joueurs | M1 Échauffement | M2 Auteurs | M3 Cibles | M4 Duels (avocats) |
+|---|---|---|---|---|
+| 12–13 | 3 | 5 | 3 | 2 (4 avocats) |
+| 11 | 3 | 4 | 3 | 2 (4 avocats) |
+| 10 | 3 | 3 | 3 | 2 (4 avocats) |
+| 9 | 3 | 3 | 2 | 2 (4 avocats) |
+| 8 | 3 | 2 | 2 | 2 (4 avocats) |
+| 5–7 | 3 | 2–3 | 2 | 2 (3–5 jurés/duel) |
+
+## Les 4 modes de jeu (aussi jouables en Mode libre)
 
 1. **Classique — Le Panel** : tout le monde vote secrètement A ou B, puis devine la répartition exacte avec le curseur miroir (`X pour A · Y pour B`). Barème par défaut : exact **+5 pts**, ±1 **+3 pts**, ±2 **+1 pt**. Votes anonymes par défaut + bouton hôte *« Révéler qui a voté quoi »*.
 2. **L’Interrogatoire — La Cible** *(inspiré de la manche Oui/Non de Squeezie)* : un joueur est désigné **Cible** et verrouille son choix secret. Les autres l’interrogent à l’oral (**Oui / Non uniquement**) puis parient sur A ou B (option **Banco** : +5 / −2). La Cible marque **+1 pt par joueur piégé** (max +5).
 3. **Démasque la Minorité** *(esprit « 100 personnes » × bluff)* : tout le monde vote secrètement, puis seul le score chiffré s’affiche. Les minoritaires bluffent à l’oral pendant que chacun désigne 1 suspect. Chasseur juste : **+3 pts** ; minoritaire à 0 soupçon : **+4 pts** (1 soupçon : **+2 pts**).
+4. **Duel d’Influence** : vote initial du jury → plaidoyers oraux d’un avocat pour A et d’un avocat pour B → vote final. Barème par défaut : **+2 pts par vote retourné**, **+3 pts** pour la victoire (plafonné à 8 pts).
+
+### Mettre à jour dans Termux
+
+```bash
+cd ~/dilemme-party && git pull && node server.js
+```
 
 ---
 
