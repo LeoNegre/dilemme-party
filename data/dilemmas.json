@@ -1,0 +1,122 @@
+[
+  {
+    "id": 1,
+    "prompt": "Pour le reste de ta vie, tu préfères…",
+    "optionA": "Ne plus jamais pouvoir manger de fromage",
+    "optionB": "Ne plus jamais pouvoir écouter de musique"
+  },
+  {
+    "id": 2,
+    "prompt": "Si tu devais choisir un super-pouvoir…",
+    "optionA": "Lire dans les pensées (impossible à désactiver)",
+    "optionB": "Devenir invisible (mais tu ne peux plus parler tant que tu l'es)"
+  },
+  {
+    "id": 3,
+    "prompt": "En voyage, tu préfères…",
+    "optionA": "Tout planifier à la minute près",
+    "optionB": "Partir sans rien réserver et improviser sur place"
+  },
+  {
+    "id": 4,
+    "prompt": "Tu préfères recevoir immédiatement…",
+    "optionA": "100 000 € garantis tout de suite",
+    "optionB": "1 chance sur 2 de gagner 1 000 000 € (sinon 0 €)"
+  },
+  {
+    "id": 5,
+    "prompt": "Tu préfères savoir…",
+    "optionA": "La date exacte de ta mort",
+    "optionB": "La cause de ta mort (sans savoir quand)"
+  },
+  {
+    "id": 6,
+    "prompt": "Pour tes déplacements quotidiens…",
+    "optionA": "Avoir toujours 10 minutes d'avance",
+    "optionB": "Pouvoir te téléporter, mais toujours avec 15 minutes de retard"
+  },
+  {
+    "id": 7,
+    "prompt": "Tu préfères vivre dans un monde où…",
+    "optionA": "Il fait toujours 28 °C et grand soleil",
+    "optionB": "Il y a les 4 saisons mais il pleut 1 jour sur 2"
+  },
+  {
+    "id": 8,
+    "prompt": "Si tu pouvais voyager dans le temps (aller simple)…",
+    "optionA": "Partir 100 ans dans le passé",
+    "optionB": "Partir 100 ans dans le futur"
+  },
+  {
+    "id": 9,
+    "prompt": "Au restaurant avec des amis…",
+    "optionA": "On divise toujours l'addition en parts égales",
+    "optionB": "Chacun paie exactement ce qu'il a commandé"
+  },
+  {
+    "id": 10,
+    "prompt": "Tu préfères être…",
+    "optionA": "La personne la plus drôle de la pièce",
+    "optionB": "La personne la plus intelligente de la pièce"
+  },
+  {
+    "id": 11,
+    "prompt": "Pour le reste de ta vie, tu dois renoncer à…",
+    "optionA": "Ton smartphone pendant 1 an",
+    "optionB": "Prendre l'avion pendant 5 ans"
+  },
+  {
+    "id": 12,
+    "prompt": "Tu préfères…",
+    "optionA": "Toujours dire exactement ce que tu penses",
+    "optionB": "Ne jamais pouvoir dire non à un service qu'on te demande"
+  },
+  {
+    "id": 13,
+    "prompt": "Si tu gagnais au loto…",
+    "optionA": "Tu le gardes secret (même pour tes proches)",
+    "optionB": "Tu l'annonces et tu partages une partie avec ton entourage"
+  },
+  {
+    "id": 14,
+    "prompt": "Tu préfères avoir…",
+    "optionA": "Un bouton « Retour 10 secondes en arrière » dans la vraie vie",
+    "optionB": "Un bouton « Pause » qui fige le monde 10 minutes par jour"
+  },
+  {
+    "id": 15,
+    "prompt": "Pour un dîner ce soir, tu préfères…",
+    "optionA": "Cuisiner un plat maison pendant 1 h 30",
+    "optionB": "Commander en 2 minutes et manger sur le canapé"
+  },
+  {
+    "id": 16,
+    "prompt": "Tu préfères…",
+    "optionA": "Ne plus jamais avoir besoin de dormir",
+    "optionB": "Dormir 8 h mais te réveiller toujours en pleine forme instantanément"
+  },
+  {
+    "id": 17,
+    "prompt": "Face à un film ou une série…",
+    "optionA": "Regarder en VO sous-titrée",
+    "optionB": "Regarder en VF tranquille"
+  },
+  {
+    "id": 18,
+    "prompt": "Tu préfères découvrir…",
+    "optionA": "Une civilisation extraterrestre pacifique",
+    "optionB": "Le remède universel contre le vieillissement"
+  },
+  {
+    "id": 19,
+    "prompt": "Si tu pouvais maîtriser instantanément une compétence…",
+    "optionA": "Parler couramment toutes les langues du monde",
+    "optionB": "Jouer parfaitement de tous les instruments de musique"
+  },
+  {
+    "id": 20,
+    "prompt": "En soirée, tu es plutôt…",
+    "optionA": "Le premier arrivé, le premier parti",
+    "optionB": "Arrivé tard, dernier à fermer la porte"
+  }
+]

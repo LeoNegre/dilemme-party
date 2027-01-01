@@ -1,0 +1,14 @@
+{
+  "name": "dilemme-party",
+  "version": "1.0.0",
+  "description": "Jeu de dilemmes multijoueur 100 % hors-ligne en réseau local (Pixel 11 / Termux & Mac)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/smoke.test.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "private": true
+}

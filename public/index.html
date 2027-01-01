@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#f8f5ee" />
+  <meta name="description" content="Dilemme Party — Jeu de dilemmes multijoueur 100 % hors-ligne en réseau local." />
+  <title>Dilemme Party</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <div class="topbar-brand">
+        <span class="brand-mark" aria-hidden="true">D</span>
+        <span>Dilemme Party</span>
+      </div>
+      <div class="topbar-meta">
+        <span id="player-score-badge" class="badge badge-score tabular hidden">0 pt</span>
+        <span id="conn-dot" class="conn-dot" title="Connecté"></span>
+      </div>
+    </header>
+
+    <div id="conn-banner" class="conn-banner hidden">
+      Reconnexion en cours… Vérifiez que vous êtes toujours sur le Wi-Fi du jeu.
+    </div>
+
+    <div id="player-root"></div>
+  </main>
+
+  <script src="/common.js"></script>
+  <script src="/player.js"></script>
+  <script>
+    (() => {
+      const D = window.Dilemme;
+      const root = document.getElementById('player-root');
+      const scoreBadge = document.getElementById('player-score-badge');
+      const connDot = document.getElementById('conn-dot');
+      const connBanner = document.getElementById('conn-banner');
+
+      const controller = window.DilemmePlayer.createController({
+        container: root,
+        onAfterJoin: (res) => {
+          stream.restart();
+          if (res && res.state) updateView(res.state);
+        },
+        onAction: () => stream.refresh(),
+      });
+
+      function updateView(state) {
+        if (state && state.me) {
+          scoreBadge.textContent = `${state.me.score} pt${state.me.score > 1 ? 's' : ''}`;
+          scoreBadge.classList.remove('hidden');
+        } else {
+          scoreBadge.classList.add('hidden');
+        }
+        controller.render(state);
+      }
+
+      const stream = D.connectStream({
+        getParams: () => ({ token: D.getToken() }),
+        onState: updateView,
+        onConnection: (ok) => {
+          connDot.classList.toggle('offline', !ok);
+          connBanner.classList.toggle('hidden', ok);
+        },
+        onKicked: () => {
+          D.setToken('');
+          D.showToast('Vous avez été retiré de la partie.', 'error');
+          stream.refresh();
+        },
+      });
+    })();
+  </script>
+</body>
+</html>

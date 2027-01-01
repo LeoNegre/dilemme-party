@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#f8f5ee" />
+  <meta name="description" content="Écran géant spectateur pour Dilemme Party." />
+  <title>Dilemme Party — Écran TV</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="tv-shell">
+    <header class="topbar" style="margin-bottom:0;">
+      <div class="topbar-brand" style="font-size:1.15rem;">
+        <span class="brand-mark" aria-hidden="true">D</span>
+        <span>Dilemme Party</span>
+      </div>
+      <div id="tv-top-meta" class="topbar-meta">
+        <span id="conn-dot" class="conn-dot" title="Connecté"></span>
+      </div>
+    </header>
+
+    <div id="tv-root" style="flex:1;display:flex;flex-direction:column;"></div>
+  </main>
+
+  <script src="/common.js"></script>
+  <script src="/tv.js"></script>
+</body>
+</html>

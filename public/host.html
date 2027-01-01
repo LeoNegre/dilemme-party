@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#f8f5ee" />
+  <meta name="description" content="Régie hôte et vue joueur pour Dilemme Party." />
+  <title>Dilemme Party — Hôte</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="host-shell">
+    <header class="topbar">
+      <div class="topbar-brand">
+        <span class="brand-mark" aria-hidden="true">D</span>
+        <span>Dilemme Party · Hôte</span>
+      </div>
+      <div class="topbar-meta">
+        <a href="/tv" target="_blank" class="btn btn-secondary btn-sm">Ouvrir /tv</a>
+        <span id="host-score-badge" class="badge badge-score tabular hidden">0 pt</span>
+        <span id="conn-dot" class="conn-dot" title="Connecté"></span>
+      </div>
+    </header>
+
+    <div id="conn-banner" class="conn-banner hidden">
+      Reconnexion au serveur en cours…
+    </div>
+
+    <!-- PIN Gate -->
+    <section id="pin-gate" class="card" style="max-width:400px;margin:32px auto;">
+      <h1 class="card-title" style="text-align:center;">Accès Régie Hôte</h1>
+      <p class="card-subtitle" style="text-align:center;">
+        Entrez le code PIN à 4 chiffres affiché dans le terminal au démarrage du serveur.
+      </p>
+      <form id="pin-form">
+        <div class="field">
+          <label for="pin-input" class="sr-only">Code PIN à 4 chiffres</label>
+          <input
+            id="pin-input"
+            class="input pin-input"
+            type="text"
+            inputmode="numeric"
+            pattern="[0-9]{4}"
+            maxlength="4"
+            placeholder="0000"
+            autocomplete="off"
+            required
+          />
+        </div>
+        <button class="btn btn-primary btn-block" type="submit">Déverrouiller la régie</button>
+      </form>
+      <p style="text-align:center;margin:14px 0 0;font-size:0.86rem;">
+        <a href="/">Aller à la vue Joueur simple →</a>
+      </p>
+    </section>
+
+    <!-- Main Host + Player Workspace -->
+    <div id="host-workspace" class="hidden">
+      <div class="host-mobile-tabs segmented">
+        <button type="button" id="tab-control" class="active">Régie Hôte</button>
+        <button type="button" id="tab-play">Jouer</button>
+      </div>
+
+      <div class="host-grid">
+        <!-- Left column: Host Controls -->
+        <aside id="panel-control" class="host-panel">
+          <div id="host-action-card" class="card"></div>
+
+          <div class="card card-compact">
+            <div class="round-header" style="margin-bottom:8px;">
+              <p class="section-label" style="margin:0;">Rejoindre la partie</p>
+              <button type="button" id="copy-url-btn" class="btn btn-secondary btn-sm">Copier le lien</button>
+            </div>
+            <div class="qr-box">
+              <div id="qr-container"></div>
+              <div id="join-url-display" class="url-mono">…</div>
+              <div id="ip-selector-wrap" class="field hidden" style="width:100%;margin:4px 0 0;">
+                <label for="ip-select">Interface réseau (IP)</label>
+                <select id="ip-select" class="select"></select>
+              </div>
+            </div>
+          </div>
+
+          <div class="card card-compact">
+            <div class="round-header" style="margin-bottom:8px;">
+              <p class="section-label" style="margin:0;">Joueurs (<span id="roster-count">0</span>)</p>
+            </div>
+            <div id="host-roster"></div>
+          </div>
+
+          <div class="card card-compact">
+            <p class="section-label">Dilemmes (Google Sheet & CSV)</p>
+            <div class="inline-row" style="margin-bottom:10px;justify-content:space-between;">
+              <strong id="dilemma-count-label" class="tabular">0 dilemme</strong>
+              <span id="dilemma-source-badge" class="badge badge-neutral">Par défaut</span>
+            </div>
+
+            <form id="sheet-sync-form" class="field">
+              <label for="sheet-url-input">Lien Google Sheet (partagée en Lecteur)</label>
+              <div class="inline-row">
+                <input id="sheet-url-input" class="input" type="url" placeholder="https://docs.google.com/spreadsheets/d/..." />
+                <button id="sheet-sync-btn" class="btn btn-primary btn-sm" type="submit" style="min-height:46px;">Sync</button>
+              </div>
+            </form>
+
+            <div class="inline-row" style="flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+              <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
+                Importer un .csv
+                <input id="csv-file-input" type="file" accept=".csv,text/csv" class="hidden" />
+              </label>
+              <button type="button" id="restore-dilemmas-btn" class="btn btn-ghost btn-sm">Restaurer les 20 par défaut</button>
+            </div>
+
+            <details class="panel-details">
+              <summary>Ajouter un dilemme manuellement</summary>
+              <form id="add-dilemma-form" style="margin-top:10px;">
+                <div class="field">
+                  <label for="add-prompt">Question / contexte (optionnel)</label>
+                  <input id="add-prompt" class="input" type="text" placeholder="Tu préfères…" />
+                </div>
+                <div class="field">
+                  <label for="add-opt-a">Option A</label>
+                  <input id="add-opt-a" class="input" type="text" required />
+                </div>
+                <div class="field">
+                  <label for="add-opt-b">Option B</label>
+                  <input id="add-opt-b" class="input" type="text" required />
+                </div>
+                <button class="btn btn-secondary btn-sm btn-block" type="submit">Ajouter à la liste</button>
+              </form>
+            </details>
+
+            <details class="panel-details">
+              <summary>Aperçu des dilemmes chargés</summary>
+              <div id="dilemma-preview-list" class="dilemma-preview-list"></div>
+            </details>
+          </div>
+
+          <div class="card card-compact">
+            <p class="section-label">Paramètres & Barème</p>
+            <form id="settings-form">
+              <div class="settings-grid">
+                <div class="field">
+                  <label for="set-total-rounds">Nombre de manches</label>
+                  <input id="set-total-rounds" class="input tabular" type="number" min="1" max="100" />
+                </div>
+                <div class="field">
+                  <label for="set-mode-plan">Enchaînement</label>
+                  <select id="set-mode-plan" class="select">
+                    <option value="mix">Mix Soirée (3 modes)</option>
+                    <option value="classic">Le Panel uniquement</option>
+                    <option value="interrogation">L’Interrogatoire uniquement</option>
+                    <option value="minority">Minorité uniquement</option>
+                  </select>
+                </div>
+              </div>
+
+              <label class="inline-row" style="font-size:0.88rem;font-weight:700;margin-bottom:10px;cursor:pointer;">
+                <input id="set-shuffle" type="checkbox" />
+                Mélanger l’ordre des dilemmes
+              </label>
+
+              <details class="panel-details" style="margin-bottom:12px;">
+                <summary>Ajuster les points par mode</summary>
+                <div style="margin-top:10px;">
+                  <p class="section-label">Classique — Le Panel</p>
+                  <div class="settings-grid" style="grid-template-columns:repeat(3,1fr);">
+                    <div class="field"><label for="set-c-exact">Exact</label><input id="set-c-exact" class="input tabular" type="number" min="0" max="50" /></div>
+                    <div class="field"><label for="set-c-off1">±1</label><input id="set-c-off1" class="input tabular" type="number" min="0" max="50" /></div>
+                    <div class="field"><label for="set-c-off2">±2</label><input id="set-c-off2" class="input tabular" type="number" min="0" max="50" /></div>
+                  </div>
+                  <p class="section-label">L’Interrogatoire</p>
+                  <div class="settings-grid">
+                    <div class="field"><label for="set-i-correct">Juste</label><input id="set-i-correct" class="input tabular" type="number" min="0" max="50" /></div>
+                    <div class="field"><label for="set-i-bwin">Banco réussi</label><input id="set-i-bwin" class="input tabular" type="number" min="0" max="50" /></div>
+                    <div class="field"><label for="set-i-bloss">Banco raté</label><input id="set-i-bloss" class="input tabular" type="number" min="-50" max="0" /></div>
+                    <div class="field"><label for="set-i-tmax">Bonus cible max</label><input id="set-i-tmax" class="input tabular" type="number" min="0" max="50" /></div>
+                  </div>
+                  <p class="section-label">Démasque la Minorité</p>
+                  <div class="settings-grid" style="grid-template-columns:repeat(3,1fr);">
+                    <div class="field"><label for="set-m-hit">Chasseur</label><input id="set-m-hit" class="input tabular" type="number" min="0" max="50" /></div>
+                    <div class="field"><label for="set-m-b0">Bluff 0</label><input id="set-m-b0" class="input tabular" type="number" min="0" max="50" /></div>
+                    <div class="field"><label for="set-m-b1">Bluff 1</label><input id="set-m-b1" class="input tabular" type="number" min="0" max="50" /></div>
+                  </div>
+                </div>
+              </details>
+
+              <button class="btn btn-secondary btn-block btn-sm" type="submit">Enregistrer les paramètres</button>
+            </form>
+
+            <div style="border-top:1px solid var(--border);margin-top:14px;padding-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="reset-keep-btn" class="btn btn-danger btn-sm" style="flex:1;">Nouvelle partie (garder joueurs)</button>
+              <button type="button" id="reset-all-btn" class="btn btn-ghost btn-sm" style="color:var(--danger);">Vider tout</button>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Right column: Host Player View -->
+        <section id="panel-play" class="host-panel hidden-mobile">
+          <div id="host-player-root"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script src="/common.js"></script>
+  <script src="/player.js"></script>
+  <script src="/host.js"></script>
+</body>
+</html>
