@@ -1,122 +1,122 @@
 [
   {
     "id": 1,
-    "prompt": "Pour le reste de ta vie, tu préfères…",
-    "optionA": "Ne plus jamais pouvoir manger de fromage",
-    "optionB": "Ne plus jamais pouvoir écouter de musique"
+    "prompt": "Pour le reste de ta vie, tu préfères vivre dans un monde où…",
+    "optionA": "Il fait 40 °C toute l’année",
+    "optionB": "Il fait 0 °C toute l’année"
   },
   {
     "id": 2,
-    "prompt": "Si tu devais choisir un super-pouvoir…",
-    "optionA": "Lire dans les pensées (impossible à désactiver)",
-    "optionB": "Devenir invisible (mais tu ne peux plus parler tant que tu l'es)"
+    "prompt": "Pour le reste de ta vie, tu dois définitivement renoncer à…",
+    "optionA": "Dormir dans un vrai lit (canapé, sol ou hamac uniquement)",
+    "optionB": "Prendre une douche chaude (eau froide à vie)"
   },
   {
     "id": 3,
-    "prompt": "En voyage, tu préfères…",
-    "optionA": "Tout planifier à la minute près",
-    "optionB": "Partir sans rien réserver et improviser sur place"
+    "prompt": "On te propose ce deal sur-le-champ…",
+    "optionA": "Encaisser une vraie droite pleine puissance d’un boxeur pro contre 50 000 €",
+    "optionB": "Refuser, garder ta mâchoire intacte et repartir avec 0 €"
   },
   {
     "id": 4,
+    "prompt": "Ton meilleur ami est accusé à tort et risque 5 ans de prison…",
+    "optionA": "Tu fais 5 ans de prison à sa place pour le sauver",
+    "optionB": "Tu refuses et tu le laisses y aller"
+  },
+  {
+    "id": 5,
+    "prompt": "Pour le reste de ta vie, tu préfères…",
+    "optionA": "Ne passer qu’une seule nuit par an, mais avec ton fantasme absolu",
+    "optionB": "Autant de nuits que tu veux toute l’année, mais uniquement avec des gens pas du tout à ton goût (3/10)"
+  },
+  {
+    "id": 6,
+    "prompt": "Tous tes proches reçoivent automatiquement accès à…",
+    "optionA": "Tout ton historique de recherches Google des 5 dernières années",
+    "optionB": "Toutes tes conversations privées (WhatsApp / Insta) des 12 derniers mois"
+  },
+  {
+    "id": 7,
+    "prompt": "Tu dois appuyer sur un bouton immédiatement…",
+    "optionA": "Sauver un proche qui t’est cher",
+    "optionB": "Sauver 100 enfants inconnus"
+  },
+  {
+    "id": 8,
+    "prompt": "Pour le reste de ta vie, tu préfères…",
+    "optionA": "Manger une cuillère à café de caca humain tous les mois",
+    "optionB": "Manger exactement la même chose toute ta vie"
+  },
+  {
+    "id": 9,
     "prompt": "Tu préfères recevoir immédiatement…",
     "optionA": "100 000 € garantis tout de suite",
     "optionB": "1 chance sur 2 de gagner 1 000 000 € (sinon 0 €)"
   },
   {
-    "id": 5,
+    "id": 10,
     "prompt": "Tu préfères savoir…",
     "optionA": "La date exacte de ta mort",
     "optionB": "La cause de ta mort (sans savoir quand)"
   },
   {
-    "id": 6,
-    "prompt": "Pour tes déplacements quotidiens…",
-    "optionA": "Avoir toujours 10 minutes d'avance",
-    "optionB": "Pouvoir te téléporter, mais toujours avec 15 minutes de retard"
-  },
-  {
-    "id": 7,
-    "prompt": "Tu préfères vivre dans un monde où…",
-    "optionA": "Il fait toujours 28 °C et grand soleil",
-    "optionB": "Il y a les 4 saisons mais il pleut 1 jour sur 2"
-  },
-  {
-    "id": 8,
-    "prompt": "Si tu pouvais voyager dans le temps (aller simple)…",
-    "optionA": "Partir 100 ans dans le passé",
-    "optionB": "Partir 100 ans dans le futur"
-  },
-  {
-    "id": 9,
-    "prompt": "Au restaurant avec des amis…",
-    "optionA": "On divise toujours l'addition en parts égales",
-    "optionB": "Chacun paie exactement ce qu'il a commandé"
-  },
-  {
-    "id": 10,
-    "prompt": "Tu préfères être…",
-    "optionA": "La personne la plus drôle de la pièce",
-    "optionB": "La personne la plus intelligente de la pièce"
-  },
-  {
     "id": 11,
-    "prompt": "Pour le reste de ta vie, tu dois renoncer à…",
-    "optionA": "Ton smartphone pendant 1 an",
-    "optionB": "Prendre l'avion pendant 5 ans"
+    "prompt": "Pendant 1 an, tu préfères subir…",
+    "optionA": "Un voisin qui perce un mur 15 minutes tous les matins à 7 h",
+    "optionB": "Aucun son ni musique sur ton téléphone et ton ordi"
   },
   {
     "id": 12,
-    "prompt": "Tu préfères…",
-    "optionA": "Toujours dire exactement ce que tu penses",
-    "optionB": "Ne jamais pouvoir dire non à un service qu'on te demande"
+    "prompt": "Pour le reste de ta vie, tu préfères…",
+    "optionA": "Ne plus jamais pouvoir mentir",
+    "optionB": "Savoir systématiquement quand quelqu’un te ment (même tes proches)"
   },
   {
     "id": 13,
-    "prompt": "Si tu gagnais au loto…",
-    "optionA": "Tu le gardes secret (même pour tes proches)",
-    "optionB": "Tu l'annonces et tu partages une partie avec ton entourage"
+    "prompt": "Tu préfères oublier…",
+    "optionA": "Tous tes souvenirs d’enfance (jusqu’à tes 18 ans)",
+    "optionB": "Ne plus pouvoir te souvenir de rien pendant les 2 prochaines années"
   },
   {
     "id": 14,
+    "prompt": "On te propose 200 000 € tout de suite, mais…",
+    "optionA": "Tu prends l’argent et tu ne parles plus à ton ex / un ami proche pendant 5 ans",
+    "optionB": "Tu refuses l’argent et rien ne change"
+  },
+  {
+    "id": 15,
     "prompt": "Tu préfères avoir…",
     "optionA": "Un bouton « Retour 10 secondes en arrière » dans la vraie vie",
     "optionB": "Un bouton « Pause » qui fige le monde 10 minutes par jour"
   },
   {
-    "id": 15,
-    "prompt": "Pour un dîner ce soir, tu préfères…",
-    "optionA": "Cuisiner un plat maison pendant 1 h 30",
-    "optionB": "Commander en 2 minutes et manger sur le canapé"
-  },
-  {
     "id": 16,
-    "prompt": "Tu préfères…",
-    "optionA": "Ne plus jamais avoir besoin de dormir",
-    "optionB": "Dormir 8 h mais te réveiller toujours en pleine forme instantanément"
+    "prompt": "Si tu devais choisir un super-pouvoir piégé…",
+    "optionA": "Lire dans les pensées, mais impossible à désactiver",
+    "optionB": "Devenir invisible, mais tu perds complètement l’ouïe tant que tu l’es"
   },
   {
     "id": 17,
-    "prompt": "Face à un film ou une série…",
-    "optionA": "Regarder en VO sous-titrée",
-    "optionB": "Regarder en VF tranquille"
+    "prompt": "Tu préfères que ton pire secret soit connu…",
+    "optionA": "De ta famille uniquement",
+    "optionB": "De tous tes collègues / camarades, mais pas de ta famille"
   },
   {
     "id": 18,
-    "prompt": "Tu préfères découvrir…",
-    "optionA": "Une civilisation extraterrestre pacifique",
-    "optionB": "Le remède universel contre le vieillissement"
+    "prompt": "Pour le reste de ta vie, tu dois renoncer à…",
+    "optionA": "Ton smartphone pendant 1 an complet",
+    "optionB": "Prendre l’avion pendant 5 ans"
   },
   {
     "id": 19,
-    "prompt": "Si tu pouvais maîtriser instantanément une compétence…",
-    "optionA": "Parler couramment toutes les langues du monde",
-    "optionB": "Jouer parfaitement de tous les instruments de musique"
+    "prompt": "Tu préfères…",
+    "optionA": "Toujours dire à voix haute exactement ce que tu penses",
+    "optionB": "Ne jamais pouvoir dire non à un service qu’on te demande"
   },
   {
     "id": 20,
-    "prompt": "En soirée, tu es plutôt…",
-    "optionA": "Le premier arrivé, le premier parti",
-    "optionB": "Arrivé tard, dernier à fermer la porte"
+    "prompt": "Tu préfères découvrir dès demain…",
+    "optionA": "Une preuve irréfutable d’une civilisation extraterrestre",
+    "optionB": "Le remède qui permet de vivre en bonne santé jusqu’à 200 ans"
   }
 ]
